@@ -18,7 +18,7 @@ public static class Examples
             new Example("foresthop", "Forest Hop", "A whole platform game: parallax scrolling, a tile map, enemies and tracker music"),
             new Example("froghop", "Frog Hop", "Jump up through holes that slide sideways, floor by floor"),
             new Example("snake", "Snake", "The classic snake game, with tracker music"),
-            new Example("rock_blaster", "Rock Blaster", "Fly the 3D Starfighter and shoot the rocks before they hit you"),
+            new Example("rock_blaster", "Rock Blaster", "Fly the 3D Starfighter, shoot the rocks before they hit you and catch the power-ups"),
             new Example("galaga", "Alien Formation", "A formation of rotating space ships"),
             new Example("tile_platformer", "Tile Platformer", "A hero running on a level made with the map editor"),
             new Example("adventure", "Text Adventure", "Type commands to walk between rooms and pick things up"),
