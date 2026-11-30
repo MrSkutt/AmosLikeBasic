@@ -56,7 +56,7 @@ AMOS draws on screens with a palette: every dot holds a colour number, and the p
 - `Screen Display`, `Screen Offset` and `Screen Copy` work, so scrolling screens wider than the display scroll;
 - the blitter's bitplane tricks for filled vectors, `Blitter Clear`, `Blitter Fill` and `Turbo Draw` with a negative plane, work dot for dot.
 
-The first screen opened decides the size of the game window: a 320 x 256 screen makes a 320 x 256 game, scaled up to the window.
+The game window is as big as the screens that are shown: a 320 x 256 screen makes a 320 x 256 game, scaled up to the window.
 
 `Load Iff` reads IFF pictures from Deluxe Paint and other Amiga programs. `Load "file.abk"` loads AMOS banks:
 
@@ -69,19 +69,59 @@ The first screen opened decides the size of the game window: a 320 x 256 screen 
 
 `Reserve As Work` makes a bank of memory, and `Start`, `Poke`, `Doke`, `Loke`, `Peek`, `Deek` and `Leek` work inside it, as AMOS programs use them to keep tables.
 
-## What does not work yet
+## AMAL
 
-Some programs talk straight to the Amiga's hardware: they write copper lists with `Doke` and `Loke` to the chips, or use AMOS's animation language AMAL. AMOS mode cannot do that yet. Such commands are left out, and the log says which ones and on which line when the program starts:
+AMAL is AMOS's animation language: small programs in a string that move a bob, a sprite, a screen or a rainbow by themselves, one step each frame, while the BASIC program goes on with other things. `Channel` says what a channel moves, `Amal` gives it its program and `Amal On` starts it:
 
 ```text
-Line 29: Doke is not supported in AMOS mode and is left out
+' AMOS mode
+Screen Open 0,320,256,16,Lowres
+Ink 2 : Circle 8,8,7 : Get Bob 1,0,0 To 16,16 : Cls 0
+Bob 1,20,100,1
+Channel 1 To Bob 1
+Amal 1,"Start: Move 280,0,140 ; Move -280,0,140 ; Jump Start"
+Amal On
+Wait Key
 ```
 
-The program then runs without that part, which is often enough to see most of it. `Logbase`, `Peek` outside a reserved bank and other ways of reading the Amiga's memory give 0. Commands of AMOS extensions that AMOS mode does not know are left out the same way.
+Only the capital letters count in AMAL, so `Move` is `M` and `Jump Start` is `J S`. AMOS mode knows:
 
-Not supported yet either:
+| | Does |
+|---|---|
+| `M dx,dy,steps` | moves so far in so many frames |
+| `A n,(image,frames)(image,frames)...` | animates: each image for so many frames, n times (0 for ever), beside the rest of the program |
+| `L register=expression` | sets a register: `R0` – `R9` are the channel's own, `RA` – `RZ` are shared with BASIC as `Amreg(0)` – `Amreg(25)`, and `X`, `Y` and `A` are the position and the image |
+| `I condition J label` | jumps if the condition holds |
+| `J label`, `S:` | jumps to a label: a capital letter and a colon |
+| `F R0=1 T 10` ... `N R0` | a loop |
+| `P` | waits for the next frame |
+| `E` | ends the program |
 
-- samples (`Sam Play`) and the bank formats other than those above;
-- the mouse: `Mouse Key` is always 0. The arrow keys and space are the joystick (`Joy`, `Jleft`, `Fire`, and `Btst(7,$BFE001)` for the fire button).
+In an expression `XM` and `YM` are the mouse, `K1` its left button, `J1` the joystick and `Z(n)` a random number from 0 to n.
+
+## The copper
+
+The copper is the Amiga chip that changes the display's registers on given lines: colours, where the bitplanes are, and how far each line moves on. AMOS mode has one too. A program that turns AMOS's own off with `Copper Off` can make its own list in two ways:
+
+- with `Cop Move register,value`, `Cop Wait x,y` and `Cop Swap`, as the AMOS manual shows;
+- by writing it into chip memory from `Reserve As Chip Work` with `Doke` and starting it with `Loke $DFF080,address`, as many demos do.
+
+The list can set the colours (`$180` – `$1BE`), the number of bitplanes (`$100`), the display window (`$8E`, `$90`, `$92`, `$94`), the modulos (`$108`, `$10A`, for mirror effects) and the bitplane pointers (`$E0` – `$F6`). `Logbase(plane)` gives the address of a bitplane of the current screen, so a list can show it. `Copper On` goes back to AMOS's screens.
+
+## The mouse
+
+`Mouse Key` is 1 while the left button is down over the game and 2 for the right one, `Mouse Click` tells if a button was pressed since the last time, and `X Mouse` and `Y Mouse` give the position in AMOS's hardware coordinates (`X Screen(X Mouse)` gives the screen's). `Btst(6,$BFE001)` reads the left button the hardware way, and `Btst(7,$BFE001)` the fire button. The arrow keys and space are the joystick (`Joy`, `Jleft`, `Fire`).
+
+## What does not work yet
+
+Some programs use parts of the Amiga that AMOS mode does not have. Such commands are left out, and the log says which ones and on which line when the program starts:
+
+```text
+Line 16: Blitter Copy is not supported in AMOS mode and is left out
+```
+
+The program then runs without that part, which is often enough to see most of it. Functions that read other parts of the Amiga's memory, such as `Varptr` and `Execall`, give 0, and so do `Peek` and `Deek` outside reserved banks and screens. Commands of AMOS extensions that AMOS mode does not know are left out the same way.
+
+Not supported yet either: samples (`Sam Play`), `Blitter Copy`, saving banks, and the hardware sprites' own registers.
 
 > **Try it:** Import an AMOS example, run it, and change a colour in its `Palette` line.

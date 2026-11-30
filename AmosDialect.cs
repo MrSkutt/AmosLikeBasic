@@ -47,8 +47,6 @@ public static class AmosDialect
     // Commands that change the Amiga's hardware directly, which AMOS mode cannot do (yet)
     private static readonly string[] Unsupported =
     [
-        "amreg", "amal on", "amal off", "amal freeze", "amal", "channel",
-        "copper off", "copper on", "cop movel", "cop move", "cop wait", "cop swap", "cop reset",
         "execall", "bload", "bsave", "shift up", "shift down", "shift off", "blitter copy",
         "screen clone", "make mask", "spack", "pack", "sam play", "sam raw", "sam loop on", "sam loop off",
         "sam bank", "boom", "shoot", "bell", "play", "voice", "led", "say", "noise",
@@ -68,7 +66,8 @@ public static class AmosDialect
         "degree", "radian", "print", "get image", "paste image", "default palette", "cline", "dual playfield",
         "f paste bob", "f paste icon", "paste icon", "get icon palette", "get sprite palette", "get icon",
         "load", "unpack", "fade", "sort", "reserve as chip work", "reserve as work", "reserve as chip data",
-        "reserve as data", "erase", "poke", "doke", "loke",
+        "reserve as data", "erase", "poke", "doke", "loke", "amal on", "amal off", "amal freeze", "amal",
+        "channel", "copper off", "copper on", "cop movel", "cop move", "cop wait", "cop swap", "cop reset",
     ];
 
     private static readonly (string Phrase, int Kind)[] AllKeywords =
@@ -259,6 +258,9 @@ public static class AmosDialect
         }
         if (Regex.IsMatch(lower, @"^else\s+if\b")) return "ELSE IF " + Expr(Regex.Replace(st, @"^else\s+if", "", RegexOptions.IgnoreCase).Trim(), arrays) + " THEN";
         if (lower == "else") return "ELSE";
+        // "Else VX=0": the statements after Else are on lines of their own
+        if (StartsWord(st, "else"))
+            return "ELSE\n" + string.Join("\n", SplitStatements(st[4..]).Select(x => TranslateStatement(x.Trim(), lineNo, arrays, procs, loops, warnings)));
         if (Regex.IsMatch(lower, @"^end\s*if$")) return "END IF";
 
         // Loops
@@ -344,10 +346,9 @@ public static class AmosDialect
         }
 
         // Rain(n, line) = colour,  Timer = n
-        if (Regex.IsMatch(st, @"^amreg\s*\(", RegexOptions.IgnoreCase))
         {
-            warnings.Add($"Line {lineNo}: Amreg is not supported in AMOS mode and is left out");
-            return "";
+            var am = Regex.Match(st, @"^amreg\s*\((.*)\)\s*=\s*(.*)$", RegexOptions.IgnoreCase);
+            if (am.Success) return $"AMOS AMREG {Expr(am.Groups[1].Value, arrays)}, {Expr(am.Groups[2].Value, arrays)}";
         }
         {
             var rm = Regex.Match(st, @"^rain\s*\((.*)\)\s*=\s*(.*)$", RegexOptions.IgnoreCase);
@@ -378,12 +379,7 @@ public static class AmosDialect
             }
             var rest = st[kw.Length..].Trim();
             string key = kw.Replace(" ", "").ToUpperInvariant();
-            // Poke, Doke and Loke work in reserved banks; to the Amiga's chips they do nothing
-            if (key is "POKE" or "DOKE" or "LOKE" && Regex.IsMatch(rest, @"^\$(DFF|BFE|BFD)", RegexOptions.IgnoreCase))
-            {
-                warnings.Add($"Line {lineNo}: {Capitalise(kw)} to the Amiga's chips is not supported in AMOS mode and is left out");
-                return "";
-            }
+
             if (key == "PRINT" || key == "CENTRE") return $"AMOS {key} {Expr(rest, arrays)}".TrimEnd();
             return $"AMOS {key} {Expr(ReplaceTo(rest, ","), arrays)}".TrimEnd();
         }
@@ -415,7 +411,8 @@ public static class AmosDialect
         ("jleft", "AMOS_JLEFT"), ("jright", "AMOS_JRIGHT"), ("jup", "AMOS_JUP"), ("jdown", "AMOS_JDOWN"),
         ("fire", "AMOS_FIRE"), ("rain", "AMOS_RAIN"), ("btst", "AMOS_BTST"), ("int", "INT"),
         ("peek", "AMOS_PEEK"), ("deek", "AMOS_DEEK"), ("leek", "AMOS_LEEK"), ("start", "AMOS_START"),
-        ("length", "AMOS_LENGTH"),
+        ("length", "AMOS_LENGTH"), ("amreg", "AMOS_AMREG"), ("logbase", "AMOS_LOGBASE"),
+        ("physic", "AMOS_LOGBASE"), ("chanan", "AMOS_CHANAN"),
         ("x hard", "AMOS_XHARD"), ("y hard", "AMOS_YHARD"), ("x screen", "AMOS_XSCREEN"),
         ("y screen", "AMOS_YSCREEN"), ("key state", "AMOS_KEYSTATE"), ("x bob", "AMOS_XBOB"),
         ("y bob", "AMOS_YBOB"), ("x sprite", "AMOS_XSPRITE"), ("y sprite", "AMOS_YSPRITE"),
@@ -427,7 +424,7 @@ public static class AmosDialect
 
     private static readonly (string From, string To)[] WordValues =
     [
-        ("mouse key", "AMOS_MOUSEKEY(0)"), ("mouse click", "AMOS_MOUSEKEY(0)"), ("timer", "AMOS_TIMER(0)"),
+        ("mouse key", "AMOS_MOUSEKEY(0)"), ("mouse click", "AMOS_MOUSECLICK(0)"), ("timer", "AMOS_TIMER(0)"),
         ("x mouse", "AMOS_XMOUSE(0)"), ("y mouse", "AMOS_YMOUSE(0)"), ("true", "-1"), ("false", "0"),
         ("lowres", "0"), ("hires", "32768"), ("laced", "4"), ("param#", "PARAM__"), ("param$", "PARAM__"),
         ("param", "PARAM__"), ("inkey$", "INKEY$"), ("screen width", "AMOS_SCREENW(0)"),
@@ -546,7 +543,7 @@ public static class AmosDialect
 
     // Functions that read the Amiga's memory or hardware: they give 0
     private static readonly HashSet<string> UnsupportedFunctions =
-        ["logbase", "physic", "amreg", "varptr", "chip free",
+        ["varptr", "chip free",
          "fast free", "copper", "screen base", "hunt", "execall", "doscall", "gfxcall", "intcall", "areg", "dreg"];
 
     [ThreadStatic] private static HashSet<string>? _unsupportedUsed;

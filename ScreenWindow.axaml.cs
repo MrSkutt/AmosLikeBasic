@@ -63,6 +63,32 @@ public partial class ScreenWindow : Window
         
     }
 
+    // The mouse over the game picture, in the game's pixels, for AMOS mode (GameMouse)
+    public void TrackMouse()
+    {
+        void Move(Avalonia.Input.PointerEventArgs e)
+        {
+            var p = e.GetPosition(ScreenControl);
+            GameMouse.X = (int)p.X;
+            GameMouse.Y = (int)p.Y;
+        }
+        PointerMoved += (_, e) => Move(e);
+        PointerPressed += (_, e) =>
+        {
+            Move(e);
+            var props = e.GetCurrentPoint(ScreenControl).Properties;
+            if (props.IsLeftButtonPressed) GameMouse.Press(1);
+            if (props.IsRightButtonPressed) GameMouse.Press(2);
+        };
+        PointerReleased += (_, e) =>
+        {
+            var props = e.GetCurrentPoint(ScreenControl).Properties;
+            if (!props.IsLeftButtonPressed) GameMouse.Release(1);
+            if (!props.IsRightButtonPressed) GameMouse.Release(2);
+        };
+        Deactivated += (_, _) => GameMouse.Reset();
+    }
+
     public void UpdateScreenSize(int width, int height)
     {
         ScreenControl.Width = width;

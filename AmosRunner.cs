@@ -493,6 +493,8 @@ public static partial class AmosRunner
             programText = string.Join("\n", tr.Lines);
             amosOrigin = tr.Origin;
             Amos = new AmosMachine();
+            AmosKeys = isKeyDown;
+            GameMouse.Reset();
             EnsureAmosBuiltins();
             foreach (var w in tr.Warnings) await appendLineAsync(w);
         }

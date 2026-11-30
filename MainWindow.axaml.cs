@@ -734,6 +734,7 @@ public partial class MainWindow : Window
             };
             _screenWindow.AddHandler(KeyDownEvent, HandleGlobalKeyDown, RoutingStrategies.Tunnel);
             _screenWindow.AddHandler(KeyUpEvent, HandleGlobalKeyUp, RoutingStrategies.Tunnel);
+            _screenWindow.TrackMouse();
             // Keys let go of in another window are never heard here: none is held when it is left
             _screenWindow.Deactivated += (_, _) => _pressedKeys.Clear();
             _screenWindow.Show();

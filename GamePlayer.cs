@@ -68,6 +68,7 @@ public sealed class GamePlayer
     {
         _window = window;
         _window.AddHandler(InputElement.KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
+        _window.TrackMouse();
         _window.AddHandler(InputElement.KeyUpEvent, OnKeyUp, RoutingStrategies.Tunnel);
         // Keys let go of in another window are never heard here: none is held when it is left
         _window.Deactivated += (_, _) => { lock (_pressedKeys) _pressedKeys.Clear(); };

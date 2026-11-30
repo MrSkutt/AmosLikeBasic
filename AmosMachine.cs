@@ -347,7 +347,7 @@ public sealed class AmosObject   // a bob or a hardware sprite
 }
 
 // Everything AMOS mode keeps for a run
-public sealed class AmosMachine
+public sealed partial class AmosMachine
 {
     public readonly SortedDictionary<int, AmosScreen> Screens = new();
     public readonly List<int> Order = new();              // back to front
@@ -469,6 +469,15 @@ public sealed class AmosMachine
     public void Render(int layerCount, Action<int, uint[], int, int> writeLayer)
     {
         int w = GameWidth, h = GameHeight;
+        if (CustomCopper)
+        {
+            // The program's own copper list makes the whole picture
+            var pic = new uint[w * h];
+            RenderCopper(pic, w, h);
+            writeLayer(0, pic, w, h);
+            for (int li = 1; li < Math.Max(layerCount, Order.Count); li++) writeLayer(li, new uint[w * h], w, h);
+            return;
+        }
         var baseScreen = Order.Count > 0 ? Screens[Order[0]] : null;
         for (int li = 0; li < Order.Count; li++)
         {
@@ -596,3 +605,4 @@ public static class TopazFont
         return glyphs;
     }
 }
+

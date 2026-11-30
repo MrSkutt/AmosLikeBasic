@@ -395,10 +395,9 @@ public class AmosModeTests
     [Fact]
     public void Hardware_commands_are_left_out_with_a_warning()
     {
-        var t = AmosDialect.Translate(AmosDialect.Marker + "\nDoke $DFF180,$F00\nA=Logbase(0)\nAmal 1,\"M 1,1,1\"\nHide On\n");
-        Assert.Contains(t.Warnings, w => w.Contains("Doke"));
-        Assert.Contains(t.Warnings, w => w.Contains("Amal"));
-        Assert.Contains(t.Warnings, w => w.Contains("Logbase"));
+        var t = AmosDialect.Translate(AmosDialect.Marker + "\nSam Play 1\nA=Varptr(B)\nHide On\n");
+        Assert.Contains(t.Warnings, w => w.Contains("Sam Play"));
+        Assert.Contains(t.Warnings, w => w.Contains("Varptr"));
         Assert.DoesNotContain(t.Warnings, w => w.Contains("Hide"));
     }
 
@@ -430,6 +429,166 @@ public class AmosModeTests
         Assert.Equal(1, s.Point(60, 60));
         Assert.Equal(2, s.Point(220, 128));
         Assert.Equal(0, s.Point(10, 10));
+    }
+
+    [AvaloniaFact]
+    public void AMAL_moves_a_bob_and_reads_the_global_registers()
+    {
+        var (r, v) = Amos("""
+            Screen Open 0,320,256,4,Lowres
+            Cls 0 : Ink 1 : Bar 0,0 To 7,7 : Get Bob 1,0,0 To 8,8 : Cls 0
+            Bob 1,10,20,1 : Bob 2,0,0,1
+            Channel 1 To Bob 1
+            Amal 1,"Move 100,0,10 ; Pause ; End"
+            Channel 2 To Bob 2
+            Amal 2,"Start: Let X=RA ; Let Y=R0+7 ; Pause ; Jump Start"
+            Amreg(0)=55
+            Amal On
+            For I=1 To 20 : Wait Vbl : Next I
+            A=X Bob(1) : B=Y Bob(1) : C=X Bob(2) : D=Y Bob(2)
+            """, 3);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.Equal(110, V(v, "A"));
+        Assert.Equal(20, V(v, "B"));
+        Assert.Equal(55, V(v, "C"));
+        Assert.Equal(7, V(v, "D"));
+    }
+
+    [AvaloniaFact]
+    public void The_AMAL_example_in_the_manual_moves_the_ball()
+    {
+        var r = BasicRunner.Run("""
+            ' AMOS mode
+            Screen Open 0,320,256,16,Lowres
+            Ink 2 : Circle 8,8,7 : Get Bob 1,0,0 To 16,16 : Cls 0
+            Bob 1,20,100,1
+            Channel 1 To Bob 1
+            Amal 1,"Start: Move 280,0,140 ; Move -280,0,140 ; Jump Start"
+            Amal On
+            Wait Key
+            """, 1.5);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        var bob = AmosRunner.Amos!.Bobs[1].Bob;
+        Assert.True(bob.X > 20 && bob.Y == 100, $"{bob.X},{bob.Y}");
+    }
+
+    [AvaloniaFact]
+    public void Else_with_a_statement_after_it_on_the_same_line()
+    {
+        var (r, v) = Amos("""
+            A=2
+            If A=1
+               B=1
+            Else If A=3
+               B=3
+            Else B=9 : C=4
+            End If
+            """);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.Equal(9, V(v, "B"));
+        Assert.Equal(4, V(v, "C"));
+    }
+
+    [AvaloniaFact]
+    public void An_AMAL_move_of_one_step_takes_a_frame_each_time()
+    {
+        // Jack's way of walking: one small move, then back to the start, every frame
+        var (r, v) = Amos("""
+            Screen Open 0,320,256,4,Lowres
+            Channel 1 To Bob 1
+            Bob 1,100,50,1
+            Amal 1,"S: M -2,0,1 ; J S"
+            Amal On
+            For I=1 To 10 : Wait Vbl : Next I
+            A=X Bob(1)
+            """, 2);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.InRange(V(v, "A"), 76, 82);   // about 2 dots a frame, not 200
+    }
+
+    [AvaloniaFact]
+    public void AMAL_animates_the_image_on_its_own()
+    {
+        var (r, v) = Amos("""
+            Screen Open 0,320,256,4,Lowres
+            Channel 1 To Bob 1
+            Bob 1,0,0,1
+            Amal 1,"Anim 0,(5,2)(6,2) ; Move 0,0,1000"
+            Amal On
+            Wait Vbl : Wait Vbl : Wait Vbl
+            A=Amreg(0)
+            """, 2);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        var img = AmosRunner.Amos!.Bobs[1].Bob.Image;
+        Assert.True(img is 5 or 6, img.ToString());
+    }
+
+    [AvaloniaFact]
+    public void A_copper_list_in_chip_memory_makes_the_picture()
+    {
+        // COLOR00 red at the top, blue from line $60; no bitplanes
+        var (r, _) = Amos("""
+            Screen Open 0,320,256,2,Lowres
+            Reserve As Chip Work 10,64
+            CL=Start(10)
+            Restore COPPER
+            For I=0 To 7 : Read A : Doke CL+I*2,A : Next I
+            Copper Off
+            Loke $DFF080,CL
+            Doke $DFF088,1
+            For I=1 To 3 : Wait Vbl : Next I
+            End
+            COPPER:
+            Data $100,$0200,$180,$F00,$6001,$FF00,$180,$00F
+            Data $FFFF,$FFFE
+            """, 2);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        var amos = AmosRunner.Amos!;
+        Assert.True(amos.CustomCopper);
+        var pic = Picture(amos);
+        int w = amos.GameWidth;
+        Assert.Equal(0xFF0000, pic[(0x40 - 0x2C) * w + 10]);
+        Assert.Equal(0x0000FF, pic[(0x70 - 0x2C) * w + 10]);
+    }
+
+    [AvaloniaFact]
+    public void Cop_Move_and_Cop_Wait_build_a_copper_list_and_it_shows_a_screen_through_Logbase()
+    {
+        var (r, _) = Amos("""
+            Screen Open 0,320,256,2,Lowres
+            Cls 0 : Ink 1 : Bar 0,0 To 319,255
+            Copper Off
+            Cop Reset
+            Cop Move $100,$1200
+            Cop Movel $E0,Logbase(0)
+            Cop Move $180,$000 : Cop Move $182,$0F0
+            Cop Wait 0,$80
+            Cop Move $182,$FF0
+            Cop Swap
+            Wait Vbl
+            """, 2);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        var amos = AmosRunner.Amos!;
+        var pic = Picture(amos);
+        int w = amos.GameWidth;
+        Assert.Equal(0x00FF00, pic[(0x50 - 0x2C) * w + 10]);
+        Assert.Equal(0xFFFF00, pic[(0x90 - 0x2C) * w + 10]);
+    }
+
+    [AvaloniaFact]
+    public void Mouse_Key_waits_for_the_mouse_button()
+    {
+        DebugVariables? debug = null;
+        int steps = 0;
+        var r = BasicRunner.Run(AmosDialect.Marker + """
+
+            A=0
+            Repeat : Wait Vbl : Until Mouse Key=1
+            A=5
+            """, 2, onStep: (_, d) => { debug = d; if (++steps == 30) GameMouse.Press(1); });
+        GameMouse.Reset();
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.Equal(5, Convert.ToDouble(debug!.Live!["A"]));
     }
 
     [AvaloniaFact]

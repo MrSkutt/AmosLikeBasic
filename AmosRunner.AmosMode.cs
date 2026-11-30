@@ -19,6 +19,7 @@ public static partial class AmosRunner
 
     // The AMOS screens of the program that runs now, or null when it is not an AMOS program
     internal static AmosMachine? Amos;
+    internal static Func<string, bool>? AmosKeys;     // the keys, for AMAL's joystick
 
     // In AMOS whole numbers stay whole: 7 / 2 is 3, and a variable without # keeps no decimals.
     // AMOS has two kinds of number, and so has AMOS mode: whole numbers are doubles with no
@@ -85,9 +86,9 @@ public static partial class AmosRunner
             ["AMOS_JDOWN"] = new(1, 1, (a, c) => AmosTrue(c.IsKeyDown("Down"))),
             ["AMOS_FIRE"] = new(1, 1, (a, c) => AmosTrue(c.IsKeyDown("Space"))),
             ["AMOS_KEYSTATE"] = new(1, 1, (a, c) => AmosTrue(AmigaKey(Round(a[0])) is { } k && c.IsKeyDown(k))),
-            ["AMOS_MOUSEKEY"] = new(1, 1, (_, _) => 0.0),
-            ["AMOS_XMOUSE"] = new(1, 1, (_, _) => 0.0),
-            ["AMOS_YMOUSE"] = new(1, 1, (_, _) => 0.0),
+            ["AMOS_MOUSEKEY"] = new(1, 1, (_, _) => (double)GameMouse.Buttons),
+            ["AMOS_XMOUSE"] = new(1, 1, (_, _) => (double)(Amos?.MouseX ?? 0)),
+            ["AMOS_YMOUSE"] = new(1, 1, (_, _) => (double)(Amos?.MouseY ?? 0)),
             ["AMOS_SCANCODE"] = new(1, 1, (_, _) => 0.0),
             ["AMOS_TIMER"] = new(1, 1, (_, _) => (double)((Amos?.Frames ?? 0) - (Amos?.TimerBase ?? 0))),
             ["AMOS_UNSUP"] = new(0, 8, (_, _) => 0.0),
@@ -102,12 +103,22 @@ public static partial class AmosRunner
             ["AMOS_BTST"] = new(2, 2, (a, c) =>
             {
                 long v = (long)Num(a[1]);
-                if (v == 0xBFE001) v = 0xFF & ~(c.IsKeyDown("Space") ? 0x80 : 0);
+                if (v == 0xBFE001) v = 0xFF & ~(c.IsKeyDown("Space") ? 0x80 : 0) & ~((GameMouse.Buttons & 1) != 0 ? 0x40 : 0);
                 return AmosTrue(((v >> Round(a[0])) & 1) != 0);
             }),
-            ["AMOS_PEEK"] = new(1, 1, (a, _) => (double)Amos!.Peek((long)Num(a[0]), 1)),
-            ["AMOS_DEEK"] = new(1, 1, (a, _) => (double)Amos!.Peek((long)Num(a[0]), 2)),
-            ["AMOS_LEEK"] = new(1, 1, (a, _) => (double)(int)Amos!.Peek((long)Num(a[0]), 4)),
+            ["AMOS_PEEK"] = new(1, 1, (a, _) => (double)Amos!.ReadByte((long)Num(a[0]))),
+            ["AMOS_DEEK"] = new(1, 1, (a, _) => { long p = (long)Num(a[0]); return (double)(Amos!.ReadByte(p) << 8 | Amos.ReadByte(p + 1)); }),
+            ["AMOS_LEEK"] = new(1, 1, (a, _) =>
+            {
+                long p = (long)Num(a[0]);
+                return (double)(int)((uint)Amos!.ReadByte(p) << 24 | (uint)Amos.ReadByte(p + 1) << 16 | (uint)Amos.ReadByte(p + 2) << 8 | (uint)Amos.ReadByte(p + 3));
+            }),
+            ["AMOS_LOGBASE"] = new(1, 1, (a, _) => (double)Amos!.Logbase(Round(a[0]))),
+            ["AMOS_AMREG"] = new(1, 2, (a, _) => a.Length == 2
+                ? (double)Amos!.Channel(Round(a[0])).R[Math.Clamp(Round(a[1]), 0, 9)]
+                : Amos!.Amreg[Math.Clamp(Round(a[0]), 0, 25)]),
+            ["AMOS_CHANAN"] = new(1, 1, (a, _) => AmosTrue(Amos!.Channels.TryGetValue(Round(a[0]), out var ch) && ch.On)),
+            ["AMOS_MOUSECLICK"] = new(1, 1, (_, _) => (double)GameMouse.TakeClicks()),
             ["AMOS_START"] = new(1, 1, (a, _) => (double)Amos!.BankStart(Round(a[0]))),
             ["AMOS_LENGTH"] = new(1, 1, (a, _) => (double)Amos!.BankLength(Round(a[0]))),
             ["AMOS_XHARD"] = new(1, 2, (a, _) => (double)((a.Length == 2 ? Amos!.Screen(Round(a[0])) : Amos!.Current)?.DisplayX ?? 128) + Round(a[^1])),
@@ -155,6 +166,10 @@ public static partial class AmosRunner
         if (amos == null) return;
         amos.Frames++;
         amos.TickFades();
+        amos.Joystick = AmosKeys == null ? 0 :
+            (AmosKeys("Up") ? 1 : 0) | (AmosKeys("Down") ? 2 : 0) | (AmosKeys("Left") ? 4 : 0) |
+            (AmosKeys("Right") ? 8 : 0) | (AmosKeys("Space") ? 16 : 0);
+        amos.TickAmal();
         if (amos.Order.Count == 0) return;
         // The game is as big as the screens shown: exactly so at the first frame, and it only grows after
         var (lw, lh) = amos.Layout(exact: amos.Frames <= 1);
@@ -586,9 +601,59 @@ public static partial class AmosRunner
                 amos.Reserve(I(0), I(1));
                 break;
             case "ERASE": amos.Memory.Remove(I(0)); break;
-            case "POKE": amos.Poke((long)Num(Val(0)!), (long)Num(Val(1)!), 1); break;
-            case "DOKE": amos.Poke((long)Num(Val(0)!), (long)Num(Val(1)!), 2); break;
-            case "LOKE": amos.Poke((long)Num(Val(0)!), (long)Num(Val(1)!), 4); break;
+            case "POKE":
+            case "DOKE":
+            case "LOKE":
+            {
+                long address = (long)Num(Val(0)!), value = (long)Num(Val(1)!);
+                int size = key == "POKE" ? 1 : key == "DOKE" ? 2 : 4;
+                if (!amos.HardwareWrite(address, value, size)) amos.Poke(address, value, size);
+                break;
+            }
+            case "COPPEROFF": amos.AmosCopper = false; break;
+            case "COPPERON": amos.AmosCopper = true; amos.Cop1Lc = 0; amos.UserCopper = null; break;
+            case "COPRESET": amos.CopReset(); break;
+            case "COPMOVE": amos.CopMove(I(0), I(1)); break;
+            case "COPMOVEL":
+            {
+                long v = (long)Num(Val(1)!);
+                amos.CopMove(I(0), (int)(v >> 16)); amos.CopMove(I(0) + 2, (int)(v & 0xFFFF));
+                break;
+            }
+            case "COPWAIT": amos.CopWait(I(0), I(1)); break;
+            case "COPSWAP": amos.CopSwap(); break;
+            case "CHANNEL":
+            {
+                // Channel n To Bob m / Sprite m / Screen Display s / Screen Offset s / Rainbow r
+                var ch = amos.Channel(I(0));
+                var what = Count > 1 ? parts[1].Trim() : "";
+                var m = Regex.Match(what, @"^(Bob|Sprite|Screen\s+Display|Screen\s+Offset|Rainbow|Screen\s+Size)\s*(.*)$", RegexOptions.IgnoreCase);
+                if (!m.Success) throw new Exception($"Channel {I(0)} To {what}: AMOS mode can move bobs, sprites, screens and rainbows");
+                ch.Kind = Regex.Replace(m.Groups[1].Value, @"\s+", " ");
+                ch.Kind = char.ToUpperInvariant(ch.Kind[0]) + ch.Kind[1..].ToLowerInvariant().Replace(" d", " D").Replace(" o", " O").Replace(" s", " S");
+                ch.Target = m.Groups[2].Value.Trim().Length > 0 ? (int)Num(EvalValue(m.Groups[2].Value, vars, ln, getInkey, isKeyDown, graphics)) : I(0);
+                break;
+            }
+            case "AMAL":
+            {
+                var ch = amos.Channel(I(0));
+                ch.SetProgram(S(1));
+                break;
+            }
+            case "AMALON":
+                if (Count == 0) foreach (var c in amos.Channels.Values) c.On = true;
+                else amos.Channel(I(0)).On = true;
+                amos.AmalFrozen = false;
+                break;
+            case "AMALOFF":
+                if (Count == 0) foreach (var c in amos.Channels.Values) c.On = false;
+                else amos.Channel(I(0)).On = false;
+                break;
+            case "AMALFREEZE": amos.AmalFrozen = true; break;
+            case "AMREG":
+                if (Count >= 3) amos.Channel(I(0)).R[Math.Clamp(I(1), 0, 9)] = I(2);
+                else amos.Amreg[Math.Clamp(I(0), 0, 25)] = I(1);
+                break;
             case "PTVOLUME":
             case "TRACKLOOPON":
             case "TRACKLOOPOFF":

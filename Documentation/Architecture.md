@@ -336,6 +336,13 @@ Professional program. `ExecuteAsync` sees the line and works in three steps:
    colours and written straight into the layers (`AmosGraphics.AmosWriteLayer`), the back screen in
    layer 0. `IffImage` (in Core) reads IFF ILBM pictures.
 
+`AmosMachine.Hardware.cs` adds AMAL (`AmalChannel` in `AmosAmal.cs`, ticked at each `WAIT VBL`
+before the screens are drawn), the mouse (`GameMouse`, kept up to date by the game window) and a
+copper: hardware writes (`$DFFxxx`) are caught, and when a program has turned AMOS's copper off and
+given its own list (`Loke $DFF080` or `Cop Swap`), `RenderCopper` makes the picture line by line from
+the list's colour, bitplane pointer, modulo and window registers. `Logbase` addresses read a screen's
+colour indexes back as bitplanes.
+
 `AmosImport.ReadProgram` reads an AMOS program (Project → Import AMOS program) and adds the mode
 line. A tokenised `.amos` file is turned into text by `AmosTokenised` (in Core, with the token names
 in `AmosTokens.txt`, made by `Tools/make_amos_tokens.py`); its banks are saved next to it as `.abs`,
