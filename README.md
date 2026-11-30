@@ -229,7 +229,7 @@ Under active development. Commands, APIs and internal architecture may still cha
 
 ## License
 
-AMOS Like Basic is under the MIT licence below. The fonts in `fonts/` are not: the C64 fonts by Style may only be part of free software, and the Topaz fonts are under the GPL with the font exception. See [`fonts/LICENSES.md`](fonts/LICENSES.md). SDL2 for Windows (`libs/windows`) is under the zlib licence.
+AMOS Like Basic is under the MIT licence below. The fonts in `fonts/` are not: the C64 fonts by Style may only be part of free software, and the Topaz fonts are under the GPL with the font exception. See [`fonts/LICENSES.md`](fonts/LICENSES.md). SDL2 for Windows (`libs/windows`) is under the zlib licence. Reading AMOS's own `.amos` files and banks (`AmosLikeBasic.Core/AmosTokenised.cs`, `AmosBanks.cs`, `AmosTokens.txt`) is ported from [amostools](https://github.com/kyz/amostools) by Stuart Caie, under the MIT licence (Copyright (c) 2018 Stuart Caie).
 
 MIT License
 

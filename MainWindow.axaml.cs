@@ -1248,14 +1248,15 @@ public partial class MainWindow : Window
             SuggestedStartLocation = await Workspace.StartFolderAsync(sp, WorkspaceFolder.Projects),
             FileTypeFilter =
             [
-                new FilePickerFileType("AMOS program as text") { Patterns = ["*.amo", "*.asc", "*.txt", "*.amos"] }
+                new FilePickerFileType("AMOS program") { Patterns = ["*.amos", "*.AMOS", "*.amo", "*.asc", "*.txt"] }
             ]
         });
         var file = files.FirstOrDefault();
         if (file?.Path.LocalPath is not { Length: > 0 } path) return;
         try
         {
-            Editor.Text = AmosImport.ReadProgram(path);
+            Editor.Text = AmosImport.ReadProgram(path, out var notes);
+            foreach (var note in notes) await AppendConsoleLineAsync(note);
             _currentProjectFile = null;
             _importFolder = Path.GetDirectoryName(path);
             _importName = Path.GetFileNameWithoutExtension(path);

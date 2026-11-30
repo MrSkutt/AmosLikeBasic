@@ -336,8 +336,11 @@ Professional program. `ExecuteAsync` sees the line and works in three steps:
    colours and written straight into the layers (`AmosGraphics.AmosWriteLayer`), the back screen in
    layer 0. `IffImage` (in Core) reads IFF ILBM pictures.
 
-`AmosImport.ReadProgram` reads a text version of an AMOS program (Project → Import AMOS program)
-and adds the mode line. `ResourceLoader.ProjectFolder` is the folder of the running project, where
+`AmosImport.ReadProgram` reads an AMOS program (Project → Import AMOS program) and adds the mode
+line. A tokenised `.amos` file is turned into text by `AmosTokenised` (in Core, with the token names
+in `AmosTokens.txt`, made by `Tools/make_amos_tokens.py`); its banks are saved next to it as `.abs`,
+and `AmosBanks` reads them and `.abk` files: sprites and icons become `AmosMachine.Images` and
+`Icons`, Pac.Pic. pictures are unpacked into a screen, Tracker banks are played as MOD files. `ResourceLoader.ProjectFolder` is the folder of the running project, where
 an imported program's files are looked for first.
 
 ## 5. A frame: from `WAIT VBL` to the screen

@@ -14,6 +14,9 @@ namespace AmosLikeBasic;
 // carried out on the screens of AmosMachine. See AmosDialect.cs and AmosMachine.cs.
 public static partial class AmosRunner
 {
+    // A Data value that is not a plain number or string (Data X+1, A$): AMOS works it out when it is read
+    private sealed record AmosDataExpression(string Text);
+
     // The AMOS screens of the program that runs now, or null when it is not an AMOS program
     internal static AmosMachine? Amos;
 
@@ -94,7 +97,19 @@ public static partial class AmosRunner
                 int i = Round(a[1]);
                 return (double)((uint)i < (uint)rb.Table.Length ? ToRgb12(rb.Table[i]) : 0);
             }),
-            ["AMOS_BTST"] = new(2, 2, (a, _) => AmosTrue((((long)Num(a[1]) >> Round(a[0])) & 1) != 0)),
+            // Btst(7, $BFE001): the CIA's port, where 0 in bit 7 is the joystick's fire button and in
+            // bit 6 the left mouse button
+            ["AMOS_BTST"] = new(2, 2, (a, c) =>
+            {
+                long v = (long)Num(a[1]);
+                if (v == 0xBFE001) v = 0xFF & ~(c.IsKeyDown("Space") ? 0x80 : 0);
+                return AmosTrue(((v >> Round(a[0])) & 1) != 0);
+            }),
+            ["AMOS_PEEK"] = new(1, 1, (a, _) => (double)Amos!.Peek((long)Num(a[0]), 1)),
+            ["AMOS_DEEK"] = new(1, 1, (a, _) => (double)Amos!.Peek((long)Num(a[0]), 2)),
+            ["AMOS_LEEK"] = new(1, 1, (a, _) => (double)(int)Amos!.Peek((long)Num(a[0]), 4)),
+            ["AMOS_START"] = new(1, 1, (a, _) => (double)Amos!.BankStart(Round(a[0]))),
+            ["AMOS_LENGTH"] = new(1, 1, (a, _) => (double)Amos!.BankLength(Round(a[0]))),
             ["AMOS_XHARD"] = new(1, 2, (a, _) => (double)((a.Length == 2 ? Amos!.Screen(Round(a[0])) : Amos!.Current)?.DisplayX ?? 128) + Round(a[^1])),
             ["AMOS_YHARD"] = new(1, 2, (a, _) => (double)((a.Length == 2 ? Amos!.Screen(Round(a[0])) : Amos!.Current)?.DisplayY ?? 42) + Round(a[^1])),
             ["AMOS_XSCREEN"] = new(1, 2, (a, _) => (double)Round(a[^1]) - ((a.Length == 2 ? Amos!.Screen(Round(a[0])) : Amos!.Current)?.DisplayX ?? 128)),
@@ -139,7 +154,15 @@ public static partial class AmosRunner
         var amos = Amos;
         if (amos == null) return;
         amos.Frames++;
+        amos.TickFades();
         if (amos.Order.Count == 0) return;
+        // The game is as big as the screens shown: exactly so at the first frame, and it only grows after
+        var (lw, lh) = amos.Layout(exact: amos.Frames <= 1);
+        if (lw != amos.GameWidth || lh != amos.GameHeight)
+        {
+            amos.GameWidth = lw; amos.GameHeight = lh;
+            graphics.Screen(lw, lh);
+        }
         int layers;
         lock (graphics.LockObject) layers = graphics.ActiveFrame.Count;
         amos.Render(layers, graphics.AmosWriteLayer);
@@ -199,11 +222,6 @@ public static partial class AmosRunner
                 var s = amos.Screen(I(0));
                 s.DisplayX = N(1) ?? s.DisplayX; s.DisplayY = N(2) ?? s.DisplayY;
                 s.DisplayW = N(3) ?? s.DisplayW; s.DisplayH = N(4) ?? s.DisplayH;
-                if (amos.Order.Count > 0 && amos.Order[0] == s.Number && (s.DisplayW != amos.GameWidth || s.DisplayH != amos.GameHeight))
-                {
-                    amos.ResolutionSet = false;
-                    SetResolution(amos, s, graphics);
-                }
                 break;
             }
             case "SCREENOFFSET":
@@ -246,6 +264,7 @@ public static partial class AmosRunner
                 int o = Count >= 6 ? 1 : 0;
                 var s = o == 1 ? amos.Screen(I(0)) : Cur();
                 amos.Images[I(o)] = s.Grab(I(o + 1), I(o + 2), I(o + 3), I(o + 4));
+                Array.Copy(s.Palette, amos.SpritePalette, 32);
                 break;
             }
             case "PASTEBOB":
@@ -465,8 +484,15 @@ public static partial class AmosRunner
             case "PTPLAY":
             case "MUSIC":
             {
-                int bank = I(0, amos.Music.Keys.DefaultIfEmpty(0).First());
+                int bank = N(0) ?? amos.Music.Keys.Concat(amos.Banks.Where(b => b.Value.Type == "Tracker").Select(b => b.Key)).DefaultIfEmpty(0).First();
                 if (amos.Music.TryGetValue(bank, out var file)) PlayMusic(file, audioEngine);
+                else if (amos.Banks.TryGetValue(bank, out var tb) && tb.Type == "Tracker")
+                {
+                    // A module kept in a bank is played from a file of its own
+                    var tmp = Path.Combine(Path.GetTempPath(), $"amos-bank-{bank}-{tb.Data.Length}.mod");
+                    if (!File.Exists(tmp)) File.WriteAllBytes(tmp, tb.Data);
+                    PlayMusic(tmp, audioEngine);
+                }
                 break;
             }
             case "TRACKSTOP":
@@ -474,12 +500,120 @@ public static partial class AmosRunner
             case "MUSICSTOP":
                 StopMusic(audioEngine);
                 break;
+            case "LOAD":
+            {
+                string file = S(0);
+                string ext = Path.GetExtension(file).ToLowerInvariant();
+                if (ext is ".mod" or ".xm" or ".med") { amos.Music[N(1) ?? 3] = file; break; }
+                var banks = AmosBanks.Read(File.ReadAllBytes(ResourceLoader.GetPath(file)));
+                foreach (var b in banks) AmosAddBank(amos, b, banks.Count == 1 ? N(1) : null);
+                break;
+            }
+            case "GETSPRITEPALETTE":
+            case "GETICONPALETTE":
+            {
+                var s = Cur();
+                var pal = key == "GETSPRITEPALETTE" ? amos.SpritePalette : amos.IconPalette;
+                int mask = N(0) ?? -1;
+                for (int i = 0; i < 32; i++) if ((mask & (1 << i)) != 0) s.Palette[i] = pal[i];
+                break;
+            }
+            case "GETICON":
+            {
+                int o = Count >= 6 ? 1 : 0;
+                var s = o == 1 ? amos.Screen(I(0)) : Cur();
+                amos.Icons[I(o)] = s.Grab(I(o + 1), I(o + 2), I(o + 3), I(o + 4));
+                Array.Copy(s.Palette, amos.IconPalette, 32);
+                break;
+            }
+            case "PASTEICON":
+            case "FPASTEICON":
+                if (amos.Icons.TryGetValue(I(2), out var icon)) Cur().Paste(icon, I(0), I(1), transparent0: false);
+                break;
+            case "UNPACK":
+            {
+                // Unpack bank To screen: a picture packed with Pack goes into a new screen
+                if (!amos.Banks.TryGetValue(I(0), out var bank) || AmosBanks.UnpackPicture(bank.Data) is not { } pic)
+                    throw new Exception($"Bank {I(0)} is not a packed picture");
+                var s = amos.Open(N(1) ?? 0, pic.Width, pic.Height, 1 << pic.Planes, pic.Width >= 640);
+                SetResolution(amos, s, graphics);
+                Array.Copy(pic.Pixels, s.Pixels, Math.Min(s.Pixels.Length, pic.Pixels.Length));
+                if (pic.Palette != null) Array.Copy(pic.Palette, s.Palette, 32);
+                break;
+            }
+            case "FADE":
+            {
+                var s = Cur();
+                s.FadeSpeed = Math.Max(1, I(0, 1));
+                s.FadeCount = 0;
+                var target = new int[Math.Max(32, Count - 1)];
+                if (Count <= 1) Array.Fill(target, 0);
+                else
+                {
+                    Array.Fill(target, -1);
+                    for (int i = 1; i < Count; i++) if (N(i) is { } v) target[i - 1] = AmosScreen.Rgb12(v);
+                }
+                s.FadeTarget = target;
+                break;
+            }
+            case "FADETO":
+            {
+                var s = Cur();
+                s.FadeSpeed = Math.Max(1, I(0, 1));
+                s.FadeCount = 0;
+                // Fade n To -1 fades to the sprite palette, To -2 to the icon palette, To s to screen s's
+                int to = I(1);
+                var from = to == -1 ? amos.SpritePalette : to == -2 ? amos.IconPalette : amos.Screen(to).Palette;
+                s.FadeTarget = (int[])from.Clone();
+                break;
+            }
+            case "SORT":
+            {
+                var name = rest.Split('(')[0].Trim();
+                if (!vars.TryGetValue(name, out var arr) || arr is not IAmosArray a)
+                    throw new Exception($"Sort needs an array, not {rest}");
+                var values = Enumerable.Range(0, a.Length).Select(i => a.Get(i)).ToList();
+                values.Sort((x, y) => x is string || y is string
+                    ? string.CompareOrdinal(ValueToString(x), ValueToString(y))
+                    : Num(x).CompareTo(Num(y)));
+                for (int i = 0; i < values.Count; i++) a.Set(values[i], i);
+                break;
+            }
+            case "RESERVEASWORK":
+            case "RESERVEASCHIPWORK":
+            case "RESERVEASDATA":
+            case "RESERVEASCHIPDATA":
+                amos.Reserve(I(0), I(1));
+                break;
+            case "ERASE": amos.Memory.Remove(I(0)); break;
+            case "POKE": amos.Poke((long)Num(Val(0)!), (long)Num(Val(1)!), 1); break;
+            case "DOKE": amos.Poke((long)Num(Val(0)!), (long)Num(Val(1)!), 2); break;
+            case "LOKE": amos.Poke((long)Num(Val(0)!), (long)Num(Val(1)!), 4); break;
             case "PTVOLUME":
             case "TRACKLOOPON":
             case "TRACKLOOPOFF":
                 break;
             default:
                 throw new Exception($"AMOS mode does not know {key} yet");
+        }
+    }
+
+    // A bank from a file: sprites become the images of Bob and Sprite, icons those of Paste Icon
+    private static void AmosAddBank(AmosMachine amos, AmosBank b, int? number)
+    {
+        int n = number ?? b.Number;
+        amos.Banks[n] = b;
+        if (b.Type is "Sprites" or "Icons")
+        {
+            var images = b.Type == "Sprites" ? amos.Images : amos.Icons;
+            for (int i = 0; i < b.Images.Count; i++)
+            {
+                var src = b.Images[i];
+                var img = new AmosImage(src.Width, src.Height) { HotX = src.HotX, HotY = src.HotY };
+                Array.Copy(src.Pixels, img.Pixels, src.Pixels.Length);
+                images[i + 1] = img;
+            }
+            Array.Copy(b.Palette, b.Type == "Sprites" ? amos.SpritePalette : amos.IconPalette, 32);
         }
     }
 

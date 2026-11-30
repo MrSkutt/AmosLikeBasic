@@ -26,6 +26,8 @@ public sealed class AmosScreen
     public bool Visible = true;
     // Dual Playfield: the back playfield takes its colours from places 8 - 15 of the front one
     public AmosScreen? PaletteFrom;
+    public int[]? FadeTarget;           // 0xRRGGBB, or -1 to leave a colour as it is
+    public int FadeSpeed = 1, FadeCount;
 
     public int Ink = 2, Paper = 0, Outline = 2;       // graphics colours
     public int Pen = 2, TextPaper = 0;                // text colours
@@ -357,7 +359,89 @@ public sealed class AmosMachine
     public bool Degrees;
     public long Frames, TimerBase;     // Timer counts the frames, as the Amiga's VBL did
     public bool ResolutionSet;
+    public int OriginX = 128, OriginY = 42;       // the hardware place of the game's top left corner
+
+    // The size the shown screens need, from OriginX/Y; with exact the origin is worked out again
+    public (int W, int H) Layout(bool exact)
+    {
+        var shown = Order.Select(n => Screens[n]).Where(s => s.Visible).ToList();
+        if (shown.Count == 0) return (GameWidth, GameHeight);
+        if (exact)
+        {
+            OriginX = shown.Min(s => s.DisplayX);
+            OriginY = shown.Min(s => s.DisplayY);
+        }
+        bool hires = Screens[Order[0]].Hires;
+        int w = shown.Max(s => (hires && !s.Hires ? 2 : 1) * (s.DisplayX - OriginX) + s.DisplayW);
+        int h = shown.Max(s => s.DisplayY - OriginY + s.DisplayH);
+        w = Math.Clamp(w, 16, 1280); h = Math.Clamp(h, 8, 1024);
+        return exact ? (w, h) : (Math.Max(w, GameWidth), Math.Max(h, GameHeight));
+    }
+
+    // Memory for Reserve, Start, Poke and Peek: each bank at an address of its own
+    public readonly Dictionary<int, byte[]> Memory = new();
+    private const long MemoryBase = 0x01000000, MemoryStep = 0x00100000;
+    public void Reserve(int bank, int length) => Memory[bank] = new byte[Math.Clamp(length, 0, 1 << 20)];
+    public long BankStart(int bank) => Memory.ContainsKey(bank) ? MemoryBase + bank * MemoryStep : 0;
+    public int BankLength(int bank) => Memory.TryGetValue(bank, out var m) ? m.Length : 0;
+
+    private byte[]? At(long address, out int offset)
+    {
+        offset = 0;
+        long rel = address - MemoryBase;
+        if (rel < 0) return null;
+        int bank = (int)(rel / MemoryStep);
+        offset = (int)(rel % MemoryStep);
+        return Memory.TryGetValue(bank, out var m) ? m : null;
+    }
+
+    public long Peek(long address, int size)
+    {
+        var m = At(address, out int o);
+        if (m == null) return 0;
+        long v = 0;
+        for (int i = 0; i < size; i++) v = v << 8 | (o + i < m.Length ? m[o + i] : 0);
+        return v;
+    }
+
+    public void Poke(long address, long value, int size)
+    {
+        var m = At(address, out int o);
+        if (m == null) return;
+        for (int i = size - 1; i >= 0; i--, value >>= 8)
+            if (o + i < m.Length) m[o + i] = (byte)value;
+    }
     public readonly Dictionary<int, string> Music = new();    // Track Load / Load "x.mod": bank -> file
+    public readonly Dictionary<int, AmosImage> Icons = new();
+    public readonly Dictionary<int, AmosBank> Banks = new();
+    public int[] SpritePalette = new int[32], IconPalette = new int[32];
+
+    // Fade: every few frames each colour moves one step towards where it is going
+    public void TickFades()
+    {
+        foreach (var s in Screens.Values)
+        {
+            if (s.FadeTarget == null) continue;
+            if (++s.FadeCount < s.FadeSpeed) continue;
+            s.FadeCount = 0;
+            bool done = true;
+            for (int i = 0; i < s.FadeTarget.Length && i < 256; i++)
+            {
+                int t = s.FadeTarget[i];
+                if (t < 0) continue;
+                int c = s.Palette[i], n = 0;
+                for (int sh = 16; sh >= 0; sh -= 8)
+                {
+                    int a = (c >> sh) & 0xFF, b = (t >> sh) & 0xFF;
+                    a = a < b ? Math.Min(b, a + 17) : Math.Max(b, a - 17);
+                    if (a != b) done = false;
+                    n |= a << sh;
+                }
+                s.Palette[i] = n;
+            }
+            if (done) s.FadeTarget = null;
+        }
+    }
     public int GameWidth = 320, GameHeight = 256;
 
     public AmosScreen Open(int n, int w, int h, int colours, bool hires)
@@ -397,6 +481,24 @@ public sealed class AmosMachine
         for (int li = Order.Count; li < layerCount; li++) writeLayer(li, new uint[w * h], w, h);
     }
 
+    // A hardware sprite shows in colours 16 - 31, as on the Amiga
+    private static void PasteSprite(AmosScreen s, AmosImage img, int x, int y, byte[] pix)
+    {
+        x -= img.HotX; y -= img.HotY;
+        for (int r = 0; r < img.Height; r++)
+        {
+            int dy = y + r;
+            if ((uint)dy >= (uint)s.Height) continue;
+            for (int k = 0; k < img.Width; k++)
+            {
+                int dx = x + k;
+                byte v = img.Pixels[r * img.Width + k];
+                if (v == 0 || (uint)dx >= (uint)s.Width) continue;
+                pix[dy * s.Width + dx] = (byte)(16 + (v & 15));
+            }
+        }
+    }
+
     private void RenderScreen(AmosScreen s, bool back, uint[] buf, int w, int h, AmosScreen baseScreen)
     {
         // The bobs of this screen are pasted over a copy of it, so they leave no trace behind
@@ -412,11 +514,11 @@ public sealed class AmosMachine
             if (front)
                 foreach (var (_, spr) in Sprites)
                     if (spr.On && Images.TryGetValue(spr.Image, out var img))
-                        s.Paste(img, spr.X - 128 + s.OffsetX, spr.Y - s.DisplayY + s.OffsetY, transparent0: true, into: pix);
+                        PasteSprite(s, img, spr.X - 128 + s.OffsetX, spr.Y - s.DisplayY + s.OffsetY, pix);
         }
 
-        int ox = s.DisplayX - baseScreen.DisplayX, oy = s.DisplayY - baseScreen.DisplayY;
-        if (s.Hires != baseScreen.Hires) ox = baseScreen.Hires ? ox * 2 : ox / 2;
+        int ox = s.DisplayX - OriginX, oy = s.DisplayY - OriginY;
+        if (baseScreen.Hires && !s.Hires) ox *= 2;
         var pal = new int[256];
         for (int y = 0; y < s.DisplayH; y++)
         {

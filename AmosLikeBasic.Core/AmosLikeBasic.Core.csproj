@@ -21,6 +21,8 @@
         <EmbeddedResource Include="..\Atari\GHOST\GHSTEST.S" LogicalName="GHSTEST.S" />
         <EmbeddedResource Include="..\Atari\GHOST\GHSPLAY_RMAC.S" LogicalName="GHSPLAY_RMAC.S" />
         <EmbeddedResource Include="..\Atari\GHOST\GHSTEST_RMAC.S" LogicalName="GHSTEST_RMAC.S" />
+        <!-- The names of AMOS Professional's tokens, for reading .amos files (Tools/make_amos_tokens.py) -->
+        <EmbeddedResource Include="AmosTokens.txt" LogicalName="AmosTokens.txt" />
     </ItemGroup>
 
     <ItemGroup>

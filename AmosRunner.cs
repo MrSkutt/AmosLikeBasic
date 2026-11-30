@@ -737,8 +737,9 @@ public static partial class AmosRunner
                     continue;
                 }
 
-                // Fallback: treat as raw text (keeps it forgiving)
-                vals.Add(p);
+                // Fallback: treat as raw text (keeps it forgiving). In AMOS mode it is an expression,
+                // worked out when it is read
+                vals.Add(Amos != null ? new AmosDataExpression(p) : p);
             }
 
             return vals;
@@ -2100,6 +2101,7 @@ public static partial class AmosRunner
                             foreach (var t in targets)
                             {
                                 var val = NextDataValue(ln);
+                                if (val is AmosDataExpression de) val = EvalValue(de.Text, vars, ln, getInkey, isKeyDown, graphics);
 
                                 // If the target is a string variable (ends with $), convert val to a string
                                 var tt = (t ?? "").Trim();

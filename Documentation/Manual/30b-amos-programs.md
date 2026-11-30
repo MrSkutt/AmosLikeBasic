@@ -4,10 +4,9 @@ AMOS Like Basic is inspired by AMOS, but its language is not quite the same. To 
 
 ## Importing a program
 
-Choose **Project → Import AMOS program...** and pick the program. AMOS saves its programs in its own format (`.amos`), which cannot be read yet. Use a text version instead:
+Choose **Project → Import AMOS program...** and pick the program: an `.amos` file, as AMOS saves them, or a text version (`.asc`, `.amo`), as **Save Ascii** in AMOS makes.
 
-- many collections have a `.amo` or `.asc` file next to each `.amos` file;
-- in AMOS itself, **Save Ascii** makes one.
+An `.amos` file often has memory banks saved with it: sprites, icons, packed pictures or music. They are saved next to it as a file of their own, with the program's name and `.abs`, and a line at the top of the program loads them when it runs.
 
 The program opens in the editor with this line at the top:
 
@@ -59,22 +58,30 @@ AMOS draws on screens with a palette: every dot holds a colour number, and the p
 
 The first screen opened decides the size of the game window: a 320 x 256 screen makes a 320 x 256 game, scaled up to the window.
 
-`Load Iff` reads IFF pictures from Deluxe Paint and other Amiga programs. `Get Bob`, `Bob`, `Paste Bob` and `Sprite` use images grabbed from a screen. `Track Load` and `Pt Play` play MOD modules.
+`Load Iff` reads IFF pictures from Deluxe Paint and other Amiga programs. `Load "file.abk"` loads AMOS banks:
+
+- a sprite bank gives the images of `Bob`, `Sprite` and `Paste Bob`, and its colours with `Get Sprite Palette`;
+- an icon bank gives the images of `Paste Icon`, and its colours with `Get Icon Palette`;
+- a packed picture is unpacked to a screen with `Unpack`;
+- a music bank, or a module loaded with `Track Load` or `Load "song.mod"`, plays with `Pt Play` or `Track Play`.
+
+`Get Bob` and `Get Icon` grab images from a screen too. `Fade` fades the colours, and `Sort` sorts an array.
+
+`Reserve As Work` makes a bank of memory, and `Start`, `Poke`, `Doke`, `Loke`, `Peek`, `Deek` and `Leek` work inside it, as AMOS programs use them to keep tables.
 
 ## What does not work yet
 
-Some programs talk straight to the Amiga's hardware: they write copper lists with `Doke` and `Loke`, or use AMOS's animation language AMAL. AMOS mode cannot do that yet. Such commands are left out, and the log says which ones and on which line when the program starts:
+Some programs talk straight to the Amiga's hardware: they write copper lists with `Doke` and `Loke` to the chips, or use AMOS's animation language AMAL. AMOS mode cannot do that yet. Such commands are left out, and the log says which ones and on which line when the program starts:
 
 ```text
 Line 29: Doke is not supported in AMOS mode and is left out
 ```
 
-The program then runs without that part, which is often enough to see most of it. Functions that read the Amiga's memory, such as `Peek`, `Leek` and `Logbase`, give 0.
+The program then runs without that part, which is often enough to see most of it. `Logbase`, `Peek` outside a reserved bank and other ways of reading the Amiga's memory give 0. Commands of AMOS extensions that AMOS mode does not know are left out the same way.
 
 Not supported yet either:
 
-- AMOS's own `.amos` files and banks (`.abk`) of sprites, icons and music;
-- `Fade`, `Sort` and the icon commands (`Get Icon`, `Paste Icon`);
-- the mouse: `Mouse Key` is always 0. The arrow keys and space are the joystick (`Joy`, `Jleft`, `Fire`).
+- samples (`Sam Play`) and the bank formats other than those above;
+- the mouse: `Mouse Key` is always 0. The arrow keys and space are the joystick (`Joy`, `Jleft`, `Fire`, and `Btst(7,$BFE001)` for the fire button).
 
 > **Try it:** Import an AMOS example, run it, and change a colour in its `Palette` line.

@@ -580,7 +580,9 @@ public static partial class AmosRunner
                 var indices = new int[_args.Length];
                 for (int i = 0; i < _args.Length; i++)
                     indices[i] = (int)Math.Round(Num(_args[i].Eval(c)));
-                return array.Get(indices);
+                var item = array.Get(indices);
+                // AMOS mode: an element of a float array (A#()) is a decimal number
+                return AmosIntegers && item is double dv && _id.Contains("__F") ? (float)dv : item;
             }
 
             // Built-in function (or an unknown name, which gives the same error as before)

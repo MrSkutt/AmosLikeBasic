@@ -288,8 +288,51 @@ public class AmosModeTests
         }
     }
 
+    // A tokenised AMOS line: its length in words, the indent, the tokens and a 0 word
+    private static byte[] Line(params byte[] tokens)
+    {
+        var l = new List<byte> { 0, 1 };
+        l.AddRange(tokens);
+        l.AddRange(new byte[] { 0, 0 });
+        if (l.Count % 2 == 1) l.Add(0);
+        l[0] = (byte)(l.Count / 2);
+        return l.ToArray();
+    }
+
+    private static byte[] Tokenised(params byte[][] lines)
+    {
+        var body = lines.SelectMany(x => x).ToArray();
+        var file = new List<byte>(System.Text.Encoding.ASCII.GetBytes("AMOS Basic v134 "));
+        file.AddRange(new[] { (byte)(body.Length >> 24), (byte)(body.Length >> 16), (byte)(body.Length >> 8), (byte)body.Length });
+        file.AddRange(body);
+        file.AddRange(System.Text.Encoding.ASCII.GetBytes("AmBs"));
+        file.AddRange(new byte[] { 0, 0 });
+        return file.ToArray();
+    }
+
     [Fact]
-    public void An_imported_program_gets_the_AMOS_mode_line_and_tokenised_files_are_refused()
+    public void A_tokenised_AMOS_file_is_read_as_text()
+    {
+        var prog = Tokenised(
+            // A=5   (variable "a", "=", the whole number 5)
+            Line(0x00, 0x06, 0, 0, 1, 0, (byte)'a', 0, 0xFF, 0xA2, 0x00, 0x3E, 0, 0, 0, 5),
+            // Screen Open 0,320,256,8,Lowres   (Lowres as a value token is not needed here)
+            Line(0x09, 0xEA, 0x00, 0x3E, 0, 0, 0, 0),
+            // Print "Hi"
+            Line(0x04, 0x76, 0x00, 0x26, 0, 2, (byte)'H', (byte)'i'),
+            // Wait Vbl
+            Line(0x0C, 0xCA));
+        var p = AmosTokenised.Read(prog);
+        var lines = p.Text.Split('\n').Select(x => x.Trim()).ToArray();
+        Assert.Equal("A=5", lines[0]);
+        Assert.Equal("Screen Open 0", lines[1]);
+        Assert.Equal("Print \"Hi\"", lines[2]);
+        Assert.Equal("Wait Vbl", lines[3]);
+        Assert.Empty(p.Unknown);
+    }
+
+    [Fact]
+    public void An_imported_program_gets_the_AMOS_mode_line()
     {
         var dir = Path.Combine(Path.GetTempPath(), "amos-import-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -302,19 +345,60 @@ public class AmosModeTests
             Assert.EndsWith("Print \"Hello\"\nWait Key", program);
 
             var binary = Path.Combine(dir, "test.amos");
-            File.WriteAllBytes(binary, System.Text.Encoding.ASCII.GetBytes("AMOS Basic v134 \0\0\0"));
-            Assert.Contains("Save Ascii", Assert.Throws<InvalidDataException>(() => AmosImport.ReadProgram(binary)).Message);
+            File.WriteAllBytes(binary, Tokenised(Line(0x0C, 0xCA)));
+            var fromBinary = AmosImport.ReadProgram(binary);
+            Assert.True(AmosDialect.IsAmos(fromBinary));
+            Assert.Contains("Wait Vbl", fromBinary);
         }
         finally { Directory.Delete(dir, true); }
     }
 
     [Fact]
+    public void A_sprite_bank_is_read_with_its_images_and_palette()
+    {
+        // AmSp, one sprite 16 x 2 in 2 planes, hot spot 3,1; then 32 palette words
+        var d = new List<byte>(System.Text.Encoding.ASCII.GetBytes("AmSp")) { 0, 1 };
+        d.AddRange(new byte[] { 0, 1, 0, 2, 0, 2, 0, 3, 0, 1 });
+        d.AddRange(new byte[] { 0xFF, 0xFF, 0, 0 });        // plane 0: line 0 on
+        d.AddRange(new byte[] { 0, 0, 0xFF, 0xFF });        // plane 1: line 1 on
+        for (int i = 0; i < 32; i++) { d.Add((byte)(i == 1 ? 0x0F : 0)); d.Add((byte)(i == 1 ? 0x00 : 0)); }
+        var banks = AmosBanks.Read(d.ToArray());
+        var b = Assert.Single(banks);
+        Assert.Equal("Sprites", b.Type);
+        var img = Assert.Single(b.Images);
+        Assert.Equal((16, 2, 3, 1), (img.Width, img.Height, img.HotX, img.HotY));
+        Assert.Equal(1, img.Pixels[4]);
+        Assert.Equal(2, img.Pixels[16 + 4]);
+        Assert.Equal(0xFF0000, b.Palette[1]);
+    }
+
+    [AvaloniaFact]
+    public void Reserved_memory_works_with_Poke_and_Peek_and_Fade_reaches_its_colours()
+    {
+        var (r, v) = Amos("""
+            Screen Open 0,320,256,4,Lowres
+            Palette $000,$F00
+            Reserve As Work 6,100
+            S=Start(6)
+            Poke S+3,77 : Doke S+10,$1234
+            A=Peek(S+3) : B=Deek(S+10) : C=Length(6)
+            Fade 1,$000,$00F
+            For I=1 To 20 : Wait Vbl : Next I
+            """, 3);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.Equal(77, V(v, "A"));
+        Assert.Equal(0x1234, V(v, "B"));
+        Assert.Equal(100, V(v, "C"));
+        Assert.Equal(0x0000FF, AmosRunner.Amos!.Screen(0).Palette[1]);
+    }
+
+    [Fact]
     public void Hardware_commands_are_left_out_with_a_warning()
     {
-        var t = AmosDialect.Translate(AmosDialect.Marker + "\nDoke $DFF180,$F00\nA=Leek(4)\nAmal 1,\"M 1,1,1\"\nHide On\n");
+        var t = AmosDialect.Translate(AmosDialect.Marker + "\nDoke $DFF180,$F00\nA=Logbase(0)\nAmal 1,\"M 1,1,1\"\nHide On\n");
         Assert.Contains(t.Warnings, w => w.Contains("Doke"));
         Assert.Contains(t.Warnings, w => w.Contains("Amal"));
-        Assert.Contains(t.Warnings, w => w.Contains("Leek"));
+        Assert.Contains(t.Warnings, w => w.Contains("Logbase"));
         Assert.DoesNotContain(t.Warnings, w => w.Contains("Hide"));
     }
 
