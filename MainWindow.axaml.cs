@@ -35,6 +35,8 @@ public partial class MainWindow : Window
     private readonly TextScreen _textScreen = new(rows: 30, cols: 80);
     private bool _uiReady;
     private IStorageFile? _currentProjectFile;
+    // An AMOS program imported but not saved yet: its pictures and music are in this folder
+    private string? _importFolder, _importName;
     private bool _isDirty = false;
     private readonly HashSet<string> _pressedKeys = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConfigService configService;
@@ -720,6 +722,9 @@ public partial class MainWindow : Window
     
     private async Task StartProgramAsync(bool startPaused)
     {
+        // Files the program names are looked for in its own folder first (an imported AMOS program's assets)
+        ResourceLoader.ProjectFolder = _currentProjectFile?.Path.LocalPath is { Length: > 0 } projectPath
+            ? Path.GetDirectoryName(projectPath) : _importFolder;
         if (_screenWindow == null || !_screenWindow.IsVisible)
         {
             _screenWindow = new ScreenWindow();
@@ -1140,6 +1145,7 @@ public partial class MainWindow : Window
         
         Editor.Text = "";
         _currentProjectFile = null; // Reset the file reference
+        _importFolder = null;
         _gfx.Clear(Colors.Black);
         _textScreen.Clear();
         if (_screenWindow?.Console != null) _screenWindow.Console.Text = "";
@@ -1167,8 +1173,8 @@ public partial class MainWindow : Window
         file = await SaveDialog.AskFileAsync(sp, new FilePickerSaveOptions
         {
             Title = "Save AMOS Project",
-            SuggestedFileName = _currentProjectFile?.Name ?? "project.amosproj",
-            SuggestedStartLocation = await Workspace.StartFolderAsync(sp, WorkspaceFolder.Projects),
+            SuggestedFileName = _currentProjectFile?.Name ?? SuggestedProjectName(),
+            SuggestedStartLocation = await SaveStartFolderAsync(sp),
             FileTypeChoices = [new FilePickerFileType("AMOS Project") { Patterns = ["*.amosproj"] }]
         });
         //}
@@ -1198,8 +1204,8 @@ public partial class MainWindow : Window
             file = await SaveDialog.AskFileAsync(sp, new FilePickerSaveOptions
             {
                 Title = "Save AMOS Project",
-                SuggestedFileName = "project.amosproj",
-                SuggestedStartLocation = await Workspace.StartFolderAsync(sp, WorkspaceFolder.Projects),
+                SuggestedFileName = SuggestedProjectName(),
+                SuggestedStartLocation = await SaveStartFolderAsync(sp),
                 FileTypeChoices = [new FilePickerFileType("AMOS Project") { Patterns = ["*.amosproj"] }]
             });
         }
@@ -1217,6 +1223,50 @@ public partial class MainWindow : Window
             await AppendConsoleLineAsync($"Saved: {file.Name}");
         }
         catch (Exception ex) { await AppendConsoleLineAsync($"ERROR saving: {ex.Message}"); }
+    }
+
+    // An imported AMOS program is saved next to the file it came from, where its pictures are
+    private async Task<IStorageFolder?> SaveStartFolderAsync(IStorageProvider sp) =>
+        _currentProjectFile == null && _importFolder != null && await sp.TryGetFolderFromPathAsync(_importFolder) is { } f
+            ? f : await Workspace.StartFolderAsync(sp, WorkspaceFolder.Projects);
+
+    private string SuggestedProjectName() =>
+        _importFolder != null && _importName != null ? _importName + ".amosproj" : "project.amosproj";
+
+    // Project → Import AMOS program: an AMOS Professional program saved as text (.amo, .asc) opens
+    // in the editor in AMOS mode. Saving makes an ordinary project, best in the same folder, so that
+    // the program still finds its pictures and music.
+    private async void ImportAmos_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (!await CheckUnsavedChangesAsync()) return;
+        var sp = StorageProvider;
+        if (sp is null) return;
+        var files = await sp.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Import AMOS program",
+            AllowMultiple = false,
+            SuggestedStartLocation = await Workspace.StartFolderAsync(sp, WorkspaceFolder.Projects),
+            FileTypeFilter =
+            [
+                new FilePickerFileType("AMOS program as text") { Patterns = ["*.amo", "*.asc", "*.txt", "*.amos"] }
+            ]
+        });
+        var file = files.FirstOrDefault();
+        if (file?.Path.LocalPath is not { Length: > 0 } path) return;
+        try
+        {
+            Editor.Text = AmosImport.ReadProgram(path);
+            _currentProjectFile = null;
+            _importFolder = Path.GetDirectoryName(path);
+            _importName = Path.GetFileNameWithoutExtension(path);
+            _isDirty = true;
+            UpdateTitleBar();
+            _breakpoints.Clear();
+            Editor.TextArea.Caret.Offset = 0;
+            Editor.TextArea.Caret.BringCaretToView();
+            await AppendConsoleLineAsync($"Imported {Path.GetFileName(path)} in AMOS mode. Save it as a project in the same folder, so that it finds its files.");
+        }
+        catch (Exception ex) { await AppendConsoleLineAsync($"ERROR importing: {ex.Message}"); }
     }
 
     private async void OpenProject_OnClick(object? sender, RoutedEventArgs e)

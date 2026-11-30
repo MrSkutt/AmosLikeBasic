@@ -68,6 +68,9 @@ public static partial class AmosRunner
     private static bool EvalCondition(string c, Dictionary<string, object> v, int ln, Func<string> gk,
         Func<string, bool> ikd, AmosGraphics g)
     {
+        // AMOS mode: a condition is an expression whose value is not 0, so that bit tests
+        // (If J and 16) work as in AMOS
+        if (AmosIntegers) return IsTrue(EvalValue(c, v, ln, gk, ikd, g));
         var node = CondCache.GetOrAdd(c, CompileCondition);
         return node.Eval(new EvalContext(v, ln, gk, ikd, g));
     }
@@ -317,7 +320,11 @@ public static partial class AmosRunner
     {
         private readonly ExprNode _inner;
         public NegNode(ExprNode inner) => _inner = inner;
-        public override object Eval(in EvalContext c) => -Num(_inner.Eval(c));
+        public override object Eval(in EvalContext c)
+        {
+            var v = _inner.Eval(c);
+            return v is float f ? -f : -Num(v);
+        }
     }
 
     private static readonly object One = 1.0;
@@ -339,21 +346,34 @@ public static partial class AmosRunner
         private readonly ExprNode _l, _r;
         public CompareNode(string op, ExprNode l, ExprNode r) { _op = op; _l = l; _r = r; }
         public override object Eval(in EvalContext c) =>
-            CompareValues(_op, _l.Eval(c), _r.Eval(c)) ? One : Zero;
+            CompareValues(_op, _l.Eval(c), _r.Eval(c)) ? (AmosIntegers ? MinusOne : One) : Zero;
     }
+
+    // AMOS mode: true is -1 (all bits set), and AND, OR, XOR and NOT work on the bits of whole numbers
+    private static readonly object MinusOne = -1.0;
+    private static bool AmosBits(object a, object b) => AmosIntegers && a is not string && b is not string;
+    private static long Bits(object o) => (long)Math.Truncate(Num(o));
 
     private sealed class AndNode : ExprNode
     {
         private readonly ExprNode _l, _r;
         public AndNode(ExprNode l, ExprNode r) { _l = l; _r = r; }
-        public override object Eval(in EvalContext c) => IsTrue(_l.Eval(c)) && IsTrue(_r.Eval(c)) ? One : Zero;
+        public override object Eval(in EvalContext c)
+        {
+            if (AmosIntegers) { var a = _l.Eval(c); var b = _r.Eval(c); if (AmosBits(a, b)) return (double)(Bits(a) & Bits(b)); }
+            return IsTrue(_l.Eval(c)) && IsTrue(_r.Eval(c)) ? One : Zero;
+        }
     }
 
     private sealed class OrNode : ExprNode
     {
         private readonly ExprNode _l, _r;
         public OrNode(ExprNode l, ExprNode r) { _l = l; _r = r; }
-        public override object Eval(in EvalContext c) => IsTrue(_l.Eval(c)) || IsTrue(_r.Eval(c)) ? One : Zero;
+        public override object Eval(in EvalContext c)
+        {
+            if (AmosIntegers) { var a = _l.Eval(c); var b = _r.Eval(c); if (AmosBits(a, b)) return (double)(Bits(a) | Bits(b)); }
+            return IsTrue(_l.Eval(c)) || IsTrue(_r.Eval(c)) ? One : Zero;
+        }
     }
 
     // XOR: true when exactly one side is true
@@ -361,14 +381,23 @@ public static partial class AmosRunner
     {
         private readonly ExprNode _l, _r;
         public XorNode(ExprNode l, ExprNode r) { _l = l; _r = r; }
-        public override object Eval(in EvalContext c) => IsTrue(_l.Eval(c)) != IsTrue(_r.Eval(c)) ? One : Zero;
+        public override object Eval(in EvalContext c)
+        {
+            if (AmosIntegers) { var a = _l.Eval(c); var b = _r.Eval(c); if (AmosBits(a, b)) return (double)(Bits(a) ^ Bits(b)); }
+            return IsTrue(_l.Eval(c)) != IsTrue(_r.Eval(c)) ? One : Zero;
+        }
     }
 
     private sealed class NotNode : ExprNode
     {
         private readonly ExprNode _inner;
         public NotNode(ExprNode inner) => _inner = inner;
-        public override object Eval(in EvalContext c) => IsTrue(_inner.Eval(c)) ? Zero : One;
+        public override object Eval(in EvalContext c)
+        {
+            var v = _inner.Eval(c);
+            if (AmosIntegers && v is not string) return (double)~Bits(v);
+            return IsTrue(v) ? Zero : One;
+        }
     }
 
     // Everything except 0 (and empty text) is true, as in conditions
@@ -417,6 +446,7 @@ public static partial class AmosRunner
             var a = _l.Eval(c);
             var b = _r.Eval(c);
             if (a is string || b is string) return ValueToString(a) + ValueToString(b);
+            if (a is float || b is float) return (float)(Num(a) + Num(b));
             return Num(a) + Num(b);
         }
     }
@@ -428,7 +458,9 @@ public static partial class AmosRunner
         public override object Eval(in EvalContext c)
         {
             var a = _l.Eval(c);
-            return Num(a) - Num(_r.Eval(c));
+            var b = _r.Eval(c);
+            if (a is float || b is float) return (float)(Num(a) - Num(b));
+            return Num(a) - Num(b);
         }
     }
 
@@ -450,7 +482,9 @@ public static partial class AmosRunner
         public override object Eval(in EvalContext c)
         {
             var a = _l.Eval(c);
-            return Num(a) * Num(_r.Eval(c));
+            var b = _r.Eval(c);
+            if (a is float || b is float) return (float)(Num(a) * Num(b));
+            return Num(a) * Num(b);
         }
     }
 
@@ -461,10 +495,16 @@ public static partial class AmosRunner
         public override object Eval(in EvalContext c)
         {
             var a = _l.Eval(c);
-            double div = Num(_r.Eval(c));
+            var b = _r.Eval(c);
+            double div = Num(b);
             if (Math.Abs(div) < 0.000000001)
                 throw new DivideByZeroException("Division by zero");
-            return Num(a) / div;
+            double n = Num(a);
+            // AMOS mode: decimal numbers (float, see AmosRunner.AmosMode.cs) divide as decimals,
+            // whole numbers as whole numbers
+            if (a is float || b is float) return (float)(n / div);
+            if (AmosIntegers && IsWhole(n) && IsWhole(div)) return Math.Truncate(n / div);
+            return n / div;
         }
     }
 

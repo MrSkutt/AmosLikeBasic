@@ -314,6 +314,32 @@ cached by text, and each value goes through `EvalValue` and its tree, so it is m
 A real compile of whole statements to code (for example with `System.Linq.Expressions`) would be
 the next step if a program ever needs more speed.
 
+### 4.5 AMOS mode
+
+A program whose first line starts with `' AMOS mode` (`AmosDialect.Marker`) is an AMOS
+Professional program. `ExecuteAsync` sees the line and works in three steps:
+
+1. **`AmosDialect.Translate`** turns the AMOS text into the statements the interpreter runs, line
+   for line, and keeps a map back to the AMOS lines (`sourceLines` is mapped through it, so errors
+   and the debugger show the AMOS line). The language becomes ours (`Procedure` → `PROC` with
+   `LOCAL` for its own variables, `Add v,n,a To b` → `AMOS_WRAP`, `A#` → `A__F`, `A()` → `A__A`,
+   `$FF` → 255, `2.5` → `AMOS_FLT(2.5)`). AMOS commands become `AMOS <COMMAND> arguments`, with
+   `To` turned into a comma. Hardware commands (`Doke`, `Amal`) are left out with a warning.
+2. **`AmosRunner.AmosMode.cs`** runs the `AMOS` commands and the `AMOS_` functions. While an AMOS
+   program runs, `AmosRunner.Amos` is set, and the expression nodes follow AMOS's numbers: whole
+   numbers are doubles without decimals, decimal numbers are floats; `/` of two whole numbers is
+   whole; `AND`, `OR`, `XOR` and `NOT` work on bits and true is -1; `setVar` drops the decimals of
+   variables without `#`.
+3. **`AmosMachine`** keeps the AMOS screens: one colour index per pixel and a palette, as on the
+   Amiga, with rainbows, bobs, hardware sprites, `Screen Offset`, `Dual Playfield` and the
+   blitter's plane operations. At each `WAIT VBL` (`AmosPresent`) the screens are turned into
+   colours and written straight into the layers (`AmosGraphics.AmosWriteLayer`), the back screen in
+   layer 0. `IffImage` (in Core) reads IFF ILBM pictures.
+
+`AmosImport.ReadProgram` reads a text version of an AMOS program (Project → Import AMOS program)
+and adds the mode line. `ResourceLoader.ProjectFolder` is the folder of the running project, where
+an imported program's files are looked for first.
+
 ## 5. A frame: from `WAIT VBL` to the screen
 
 Layers are `GpuLayer`s in `AmosGraphics.ActiveFrame`, each with one `WriteableBitmap` at the
@@ -512,6 +538,7 @@ The main groups:
 | a function | `BuiltinFunctions` in `AmosRunner.Compiled.cs` (and `ParseFactor` for the old path); `43-functions.md` |
 | how the screen is drawn | `ScreenDrawOperation` / `LayerDrawOperation` in `AmosGraphics.cs`, the shaders in `Shaders.cs`; read `Info.txt` first |
 | 3D objects | `Scene3D.cs` (shapes, camera, drawing) and `AmosGraphics.ThreeD.cs` (the program's objects) |
+| AMOS mode | `AmosDialect.cs` (AMOS text to our statements), `AmosRunner.AmosMode.cs` (the commands), `AmosMachine.cs` (the screens); see 4.5 |
 | frame timing | `DisplayClock.cs`, `PresentFrame` / `LatchShownFrame`; measure with `AMOS_FRAMELOG` |
 | the synth's sound | `RenderDry`, `NextModulation`, `Oscillator`, `ApplyFilter` in `ChiptuneSynth.cs` |
 | a tracker effect | `ReadRow` / `TickEffects` in `ChiptuneSynth.Tracker.cs` |

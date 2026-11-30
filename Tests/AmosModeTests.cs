@@ -1,0 +1,362 @@
+using System.IO;
+using System.Linq;
+using Avalonia.Headless.XUnit;
+using Xunit;
+
+namespace AmosLikeBasic.Tests;
+
+// AMOS mode: AMOS Professional programs run with AMOS's own rules (AmosDialect, AmosMachine)
+public class AmosModeTests
+{
+    // Runs an AMOS program and gives its variables at the end
+    private static (RunResult Result, Dictionary<string, object> Vars) Amos(string program, double seconds = 2)
+    {
+        DebugVariables? debug = null;
+        var r = BasicRunner.Run(AmosDialect.Marker + "\n" + program, seconds, onStep: (_, d) => debug = d);
+        var vars = debug?.Live != null ? new Dictionary<string, object>(debug.Live, StringComparer.OrdinalIgnoreCase) : new();
+        return (r, vars);
+    }
+
+    private static double V(Dictionary<string, object> vars, string name) => Convert.ToDouble(vars[name]);
+
+    [AvaloniaFact]
+    public void Whole_numbers_stay_whole_and_AND_OR_NOT_work_on_bits()
+    {
+        var (r, v) = Amos("""
+            A=7/2 : B=-7/2 : C=7
+            C=C/2.0
+            D=12 and 10 : E=12 or 3 : F=Not 0 : G=(3>2) : H=(3<2)
+            K#=7/2.0
+            M=$FF : N=%101
+            """);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.Equal(3, V(v, "A"));
+        Assert.Equal(-3, V(v, "B"));
+        Assert.Equal(3, V(v, "C"));          // a variable without # keeps no decimals
+        Assert.Equal(8, V(v, "D"));
+        Assert.Equal(15, V(v, "E"));
+        Assert.Equal(-1, V(v, "F"));
+        Assert.Equal(-1, V(v, "G"));         // true is -1 in AMOS
+        Assert.Equal(0, V(v, "H"));
+        Assert.Equal(3.5, V(v, "K__F"));
+        Assert.Equal(255, V(v, "M"));
+        Assert.Equal(5, V(v, "N"));
+    }
+
+    [AvaloniaFact]
+    public void Add_wraps_and_a_variable_and_an_array_can_have_the_same_name()
+    {
+        var (r, v) = Amos("""
+            Dim A(3)
+            A=2 : A(1)=7 : B=A+A(1)
+            X=1022 : Add X,4,0 To 1023
+            Y=5 : Inc Y : Inc Y : Dec Y
+            Z=0 : For I=1 To 16 : Add Z,64,0 To 1023 : Next I
+            """);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.Equal(9, V(v, "B"));
+        Assert.Equal(0, V(v, "X"));
+        Assert.Equal(6, V(v, "Y"));
+        Assert.Equal(0, V(v, "Z"));          // 16 x 64 is a whole turn of 1024
+    }
+
+    [AvaloniaFact]
+    public void Data_is_read_in_the_order_of_the_program_and_Restore_goes_to_a_label()
+    {
+        var (r, v) = Amos("""
+            Read A,B
+            Data 1,2
+            Read C
+            Restore SECOND
+            Read D
+            Data 3
+            SECOND:
+            Data $10
+            """);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.Equal(1, V(v, "A"));
+        Assert.Equal(2, V(v, "B"));
+        Assert.Equal(3, V(v, "C"));
+        Assert.Equal(16, V(v, "D"));
+    }
+
+    [AvaloniaFact]
+    public void Procedure_variables_are_their_own_unless_Global()
+    {
+        var (r, v) = Amos("""
+            Global G
+            G=1 : X=5
+            DOUBLE[3]
+            Proc DOUBLE[4]
+            End
+            Procedure DOUBLE[N]
+               X=N*2 : G=G+X
+            End Proc
+            """);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.Equal(5, V(v, "X"));
+        Assert.Equal(15, V(v, "G"));
+    }
+
+    [AvaloniaFact]
+    public void If_on_one_line_takes_the_rest_of_the_line()
+    {
+        var (r, v) = Amos("""
+            A=1 : B=0 : C=0
+            If A=1 Then B=2 : C=3
+            If A=2 Then B=9 : C=9
+            D=0 : If A=1 : D=4 : E=5 : End If
+            F=0
+            If A=1
+               F=6
+            Else If A=2
+               F=7
+            Else
+               F=8
+            End If
+            """);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.Equal(2, V(v, "B"));
+        Assert.Equal(3, V(v, "C"));
+        Assert.Equal(4, V(v, "D"));
+        Assert.Equal(5, V(v, "E"));
+        Assert.Equal(6, V(v, "F"));
+    }
+
+    [AvaloniaFact]
+    public void Qsin_and_Qcos_go_round_in_1024_steps_and_Sin_uses_radians_until_Degree()
+    {
+        var (r, v) = Amos("""
+            A=Qsin(256,100) : B=Qcos(512,100)
+            C#=Sin(Pi#/2)
+            Degree
+            D#=Sin(90)
+            """);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.Equal(100, V(v, "A"));
+        Assert.Equal(-100, V(v, "B"));
+        Assert.Equal(1, V(v, "C__F"), 6);
+        Assert.Equal(1, V(v, "D__F"), 6);
+    }
+
+    [AvaloniaFact]
+    public void Drawing_goes_into_an_indexed_screen_with_a_palette()
+    {
+        var (r, _) = Amos("""
+            Screen Open 0,320,256,16,Lowres
+            Palette $000,$F00,$0F0
+            Cls 0
+            Ink 1 : Bar 10,10 To 50,50
+            Ink 2 : Draw 0,100 To 319,100
+            Polygon 100,150 To 140,150 To 120,190
+            """);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        var amos = AmosRunner.Amos!;
+        var s = amos.Screen(0);
+        Assert.Equal(1, s.Point(20, 20));
+        Assert.Equal(2, s.Point(200, 100));
+        Assert.Equal(2, s.Point(120, 160));
+        Assert.Equal(0, s.Point(300, 200));
+        Assert.Equal(0xFF0000, s.Palette[1]);
+        Assert.Equal((320, 256), (amos.GameWidth, amos.GameHeight));
+    }
+
+    // The screens as the player sees them, 0xRRGGBB per pixel
+    private static int[] Picture(AmosMachine amos)
+    {
+        var pic = new int[amos.GameWidth * amos.GameHeight];
+        amos.Render(0, (_, buf, _, _) =>
+        {
+            for (int i = 0; i < buf.Length; i++) if ((buf[i] >> 24) != 0) pic[i] = (int)(buf[i] & 0xFFFFFF);
+        });
+        return pic;
+    }
+
+    [AvaloniaFact]
+    public void A_rainbow_changes_one_colour_line_by_line()
+    {
+        var (r, _) = Amos("""
+            Screen Open 0,320,256,4,Lowres
+            Palette $000
+            Cls 0
+            Set Rainbow 0,0,4,"","",""
+            Rain(0,0)=$F00 : Rain(0,1)=$0F0 : Rain(0,2)=$00F : Rain(0,3)=$FFF
+            Rainbow 0,0,52,4
+            """);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        var amos = AmosRunner.Amos!;
+        var pic = Picture(amos);
+        int w = amos.GameWidth;
+        // Hardware line 52 is screen line 10, with the screen at the standard place (42)
+        Assert.Equal(0x000000, pic[9 * w + 5]);
+        Assert.Equal(0xFF0000, pic[10 * w + 5]);
+        Assert.Equal(0x00FF00, pic[11 * w + 5]);
+        Assert.Equal(0x0000FF, pic[12 * w + 5]);
+        Assert.Equal(0xFFFFFF, pic[13 * w + 5]);
+        Assert.Equal(0x000000, pic[14 * w + 5]);
+    }
+
+    [AvaloniaFact]
+    public void Lines_in_fill_mode_and_Blitter_Fill_make_a_filled_shape()
+    {
+        var (r, _) = Amos("""
+            Screen Open 0,320,256,2,Lowres
+            Cls 0
+            Turbo Draw 100,50 To 150,150,1,-1
+            Turbo Draw 150,150 To 50,150,1,-1
+            Turbo Draw 50,150 To 100,50,1,-1
+            Blitter Fill 0,0
+            """);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        var s = AmosRunner.Amos!.Screen(0);
+        Assert.Equal(1, s.Point(100, 120));
+        Assert.Equal(0, s.Point(30, 120));
+        Assert.Equal(0, s.Point(170, 120));
+        Assert.Equal(0, s.Point(100, 30));
+    }
+
+    [AvaloniaFact]
+    public void Dual_playfield_shows_the_back_screen_in_colours_8_to_15_of_the_front_one()
+    {
+        var (r, _) = Amos("""
+            Screen Open 0,320,256,8,Lowres
+            Cls 1
+            Screen Open 1,320,256,8,Lowres
+            Cls 0
+            Ink 2 : Bar 0,0 To 9,9
+            Dual Playfield 1,0
+            Palette $000,$F00,$0F0,,,,,,,$00F
+            """);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        var amos = AmosRunner.Amos!;
+        var pic = Picture(amos);
+        Assert.Equal(0x00FF00, pic[5 * amos.GameWidth + 5]);     // the front screen in its own colour 2
+        Assert.Equal(0x0000FF, pic[50 * amos.GameWidth + 50]);   // the back screen's colour 1 is colour 9
+    }
+
+    [AvaloniaFact]
+    public void Bobs_are_drawn_over_the_screen_without_changing_it()
+    {
+        var (r, _) = Amos("""
+            Screen Open 0,320,256,4,Lowres
+            Cls 0 : Ink 3 : Bar 0,0 To 7,7
+            Get Bob 1,0,0 To 8,8
+            Cls 0
+            Bob 1,100,100,1
+            """);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        var amos = AmosRunner.Amos!;
+        Assert.Equal(0, amos.Screen(0).Point(102, 102));
+        var pic = Picture(amos);
+        Assert.Equal(amos.Screen(0).Palette[3], pic[102 * amos.GameWidth + 102]);
+    }
+
+    [Fact]
+    public void An_IFF_picture_is_read_with_its_palette_packed_or_not()
+    {
+        // 16 x 2, two planes: row 0 all colour 1, row 1 all colour 2
+        byte[] Chunk(string id, byte[] data)
+        {
+            var c = new byte[8 + data.Length + (data.Length & 1)];
+            System.Text.Encoding.ASCII.GetBytes(id).CopyTo(c, 0);
+            c[4] = (byte)(data.Length >> 24); c[5] = (byte)(data.Length >> 16); c[6] = (byte)(data.Length >> 8); c[7] = (byte)data.Length;
+            data.CopyTo(c, 8);
+            return c;
+        }
+        byte[] Iff(byte compression, byte[] body)
+        {
+            var bmhd = new byte[20];
+            bmhd[1] = 16; bmhd[3] = 2; bmhd[8] = 2; bmhd[10] = compression;
+            var cmap = new byte[] { 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255 };
+            var chunks = Chunk("BMHD", bmhd).Concat(Chunk("CMAP", cmap)).Concat(Chunk("BODY", body)).ToArray();
+            var form = new byte[12 + chunks.Length];
+            System.Text.Encoding.ASCII.GetBytes("FORM").CopyTo(form, 0);
+            int len = 4 + chunks.Length;
+            form[4] = (byte)(len >> 24); form[5] = (byte)(len >> 16); form[6] = (byte)(len >> 8); form[7] = (byte)len;
+            System.Text.Encoding.ASCII.GetBytes("ILBM").CopyTo(form, 8);
+            chunks.CopyTo(form, 12);
+            return form;
+        }
+        var raw = new byte[] { 0xFF, 0xFF, 0, 0, 0, 0, 0xFF, 0xFF };          // row 0: plane 0 on; row 1: plane 1 on
+        var packed = new byte[] { 0xFF, 0xFF, 0xFF, 0x00, 0xFF, 0x00, 0xFF, 0xFF };  // the same with ByteRun1
+        foreach (var img in new[] { IffImage.Read(Iff(0, raw)), IffImage.Read(Iff(1, packed)) })
+        {
+            Assert.Equal((16, 2), (img.Width, img.Height));
+            Assert.Equal(1, img.Pixels[5]);
+            Assert.Equal(2, img.Pixels[16 + 5]);
+            Assert.Equal(0xFF0000, img.Palette[1]);
+        }
+    }
+
+    [Fact]
+    public void An_imported_program_gets_the_AMOS_mode_line_and_tokenised_files_are_refused()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "amos-import-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var text = Path.Combine(dir, "test.amo");
+            File.WriteAllText(text, "Print \"Hello\"\r\nWait Key\r\n");
+            var program = AmosImport.ReadProgram(text);
+            Assert.True(AmosDialect.IsAmos(program));
+            Assert.EndsWith("Print \"Hello\"\nWait Key", program);
+
+            var binary = Path.Combine(dir, "test.amos");
+            File.WriteAllBytes(binary, System.Text.Encoding.ASCII.GetBytes("AMOS Basic v134 \0\0\0"));
+            Assert.Contains("Save Ascii", Assert.Throws<InvalidDataException>(() => AmosImport.ReadProgram(binary)).Message);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Hardware_commands_are_left_out_with_a_warning()
+    {
+        var t = AmosDialect.Translate(AmosDialect.Marker + "\nDoke $DFF180,$F00\nA=Leek(4)\nAmal 1,\"M 1,1,1\"\nHide On\n");
+        Assert.Contains(t.Warnings, w => w.Contains("Doke"));
+        Assert.Contains(t.Warnings, w => w.Contains("Amal"));
+        Assert.Contains(t.Warnings, w => w.Contains("Leek"));
+        Assert.DoesNotContain(t.Warnings, w => w.Contains("Hide"));
+    }
+
+    [AvaloniaFact]
+    public void An_error_points_at_the_AMOS_line()
+    {
+        var (r, _) = Amos("""
+            A=1
+            For I=1 To 3 : B=I : Next I
+            C=1/0
+            """);
+        Assert.Contains(r.Errors, e => e.Contains("line 4"));   // the mode line is line 1
+    }
+
+    [AvaloniaFact]
+    public void The_example_in_the_manual_draws_a_bar_and_a_circle()
+    {
+        var r = BasicRunner.Run("""
+            ' AMOS mode
+            Screen Open 0,320,256,16,Lowres
+            Palette $000,$F00,$FF0
+            Cls 0
+            Ink 1 : Bar 40,40 To 280,216
+            Ink 2 : Circle 160,128,60
+            Wait Key
+            """, 1.5);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        var s = AmosRunner.Amos!.Screen(0);
+        Assert.Equal(1, s.Point(60, 60));
+        Assert.Equal(2, s.Point(220, 128));
+        Assert.Equal(0, s.Point(10, 10));
+    }
+
+    [AvaloniaFact]
+    public void An_ordinary_program_is_not_changed_by_AMOS_mode()
+    {
+        DebugVariables? debug = null;
+        var r = BasicRunner.Run("A = 7 / 2\nB = 12 AND 10\nC = (3 > 2)", 2, onStep: (_, d) => debug = d);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.Equal(3.5, Convert.ToDouble(debug!.Live!["A"]));
+        Assert.Equal(1, Convert.ToDouble(debug.Live["B"]));
+        Assert.Equal(1, Convert.ToDouble(debug.Live["C"]));
+        Assert.Null(AmosRunner.Amos);
+    }
+}

@@ -5,6 +5,10 @@
 
     public static class ResourceLoader
     {
+        // The folder of the program that runs (its .amosproj, or the AMOS file it was imported from).
+        // A program from elsewhere, such as an AMOS example, finds its own pictures and music there first.
+        public static string? ProjectFolder { get; set; }
+
         public static string GetPath(string relativePath)
         {
             // 0. If the path is already absolute and the file exists, use it directly (fix for SAM PLAY with full paths)
@@ -26,6 +30,7 @@
             //    moved in Project → Folders, then the working folder (Documents/AmosLikeBasic, where the
             //    examples' files are copied so they can be changed), and last the files inside the app.
             var searchPaths = new List<string>();
+            if (!string.IsNullOrEmpty(ProjectFolder)) searchPaths.Add(Path.GetFullPath(Path.Combine(ProjectFolder, cleanPath)));
             if (AmosLikeBasic.Workspace.MovedPath(cleanPath) is { } moved) searchPaths.Add(Path.GetFullPath(moved));
             searchPaths.Add(Path.GetFullPath(Path.Combine(Environment.CurrentDirectory, cleanPath)));
             searchPaths.AddRange(new[]

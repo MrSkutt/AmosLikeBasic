@@ -55,6 +55,8 @@ public sealed class GamePlayer
     {
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
         var root = doc.RootElement;
+        // A game started with --play finds its own files next to it first
+        ResourceLoader.ProjectFolder = Path.GetDirectoryName(Path.GetFullPath(path));
         string program = root.GetProperty("ProgramText").GetString() ?? "";
         string title = root.TryGetProperty("Title", out var t) && t.GetString() is { Length: > 0 } s
             ? s

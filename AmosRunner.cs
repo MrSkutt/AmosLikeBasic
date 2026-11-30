@@ -454,8 +454,9 @@ public static partial class AmosRunner
         var setVar = (string name, object value) => {
             if (constants.Contains(name))
                 throw new Exception($"{name} is a constant (CONST) and cannot be changed");
-            // A% holds whole numbers: the decimals are dropped, as in BASIC
+            // A% holds whole numbers: the decimals are dropped, as in BASIC (and every variable without # in AMOS mode)
             if (name.EndsWith('%') && value is double whole) value = Math.Truncate(whole);
+            if (Amos != null) value = AmosStore(name, value);
             vars[name] = value;
                 
             // TickCount64 is much cheaper than DateTime.Now, which otherwise cost on every assignment
@@ -482,6 +483,20 @@ public static partial class AmosRunner
         var procScanStack = new Stack<int>();
         var procCallStack = new Stack<ProcCallFrame>();
         
+        // AMOS mode: an AMOS Professional program is translated first (AmosDialect), and its lines
+        // are mapped back to the AMOS lines for errors and the debugger
+        int[]? amosOrigin = null;
+        Amos = null;
+        if (AmosDialect.IsAmos(programText))
+        {
+            var tr = AmosDialect.Translate(programText);
+            programText = string.Join("\n", tr.Lines);
+            amosOrigin = tr.Origin;
+            Amos = new AmosMachine();
+            EnsureAmosBuiltins();
+            foreach (var w in tr.Warnings) await appendLineAsync(w);
+        }
+
         var lines = programText.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
 
         _programStartTime = DateTime.UtcNow;
@@ -504,6 +519,9 @@ public static partial class AmosRunner
         var sourceLineList = new List<int>();
         lines = ExpandInlineIf(lines, sourceLineList);
         var sourceLines = sourceLineList.ToArray();
+        if (amosOrigin != null)
+            for (int i = 0; i < sourceLines.Length; i++)
+                sourceLines[i] = amosOrigin[Math.Clamp(sourceLines[i] - 1, 0, amosOrigin.Length - 1)];
 
         // Helper function (placed as a static method in the class):
         static string[] ExpandInlineIf(string[] input, List<int> origin)
@@ -764,7 +782,7 @@ public static partial class AmosRunner
                             indices[i] = (int)Math.Round(Convert.ToDouble(rawIdx, CultureInfo.InvariantCulture));
                         }
 
-                        array.Set(value, indices);
+                        array.Set(AmosStore(arrayName, value), indices);
                         return;
                     }
 
@@ -775,8 +793,12 @@ public static partial class AmosRunner
             setVar(leftSide, value);
         }
 
-        // Build the DATA areas: label -> list of values (in order)
-        string? currentDataLabel = null;
+        // Build the DATA areas: label -> list of values (in order). In AMOS mode all DATA is one list in
+        // the order of the program, and a label only says where RESTORE starts in it
+        const string AmosData = "__AMOS__";
+        var amosDataLabels = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        if (Amos != null) dataAreas[AmosData] = new List<object>();
+        string? currentDataLabel = Amos != null ? AmosData : null;
         for (int i = 0; i < lines.Length; i++)
         {
             var rawLine = (lines[i] ?? "").Trim();
@@ -787,6 +809,11 @@ public static partial class AmosRunner
             if (string.IsNullOrWhiteSpace(scan)) continue;
 
             // Label (t.ex. Room:)
+            if (scan.EndsWith(':') && Amos != null)
+            {
+                amosDataLabels[scan.TrimEnd(':').Trim()] = dataAreas[AmosData].Count;
+                continue;
+            }
             if (scan.EndsWith(':'))
             {
                 currentDataLabel = scan.TrimEnd(':').Trim();
@@ -813,6 +840,7 @@ public static partial class AmosRunner
 
         object NextDataValue(int ln)
         {
+            if (string.IsNullOrWhiteSpace(currentReadLabel) && Amos != null) currentReadLabel = AmosData;
             if (string.IsNullOrWhiteSpace(currentReadLabel))
                 throw new Exception($"READ without RESTORE at line {ln}");
 
@@ -2028,9 +2056,20 @@ public static partial class AmosRunner
                         case "DATA":
                             // DATA is not executed (declaration only)
                             break;
+                        case "AMOS":
+                            await RunAmosCommandAsync(arg, ln, vars, getInkey, isKeyDown, graphics, onGraphicsChanged, audioEngine, token);
+                            break;
                         case "RESTORE":
                         {
                             var labelName = (arg ?? "").Trim();
+                            if (Amos != null)
+                            {
+                                currentReadLabel = AmosData;
+                                currentReadIndex = labelName.Length == 0 ? 0
+                                    : amosDataLabels.TryGetValue(labelName, out var at) ? at
+                                    : throw new Exception($"Unknown label '{labelName}' at line {ln}");
+                                break;
+                            }
                             if (string.IsNullOrWhiteSpace(labelName))
                             {
                                 // If no label is given: choose the first data area if there is one
@@ -2180,6 +2219,7 @@ public static partial class AmosRunner
                                 break; // just a marker, like ENDIF
                             }
 
+                            if (Amos != null) { AmosPresent(graphics); graphics.PresentFrame(); onGraphicsChanged(); }
                             return; // END without an argument ends the program
                         }
                         case "REM": goto next_line;
@@ -2304,7 +2344,8 @@ public static partial class AmosRunner
                                 // ✅ NEW: Auto-update the WAVE Time parameter
                                 graphics.TickSpriteEffects(0.016f);
                                 
-                                // 1. Make sure all drawing is done
+                                // 1. Make sure all drawing is done (in AMOS mode: the AMOS screens into the layers)
+                                AmosPresent(graphics);
                                 graphics.EndFrame();
 
                                 // 2. Update the timers for shader animations in the ACTIVE (visible) frame
@@ -4566,7 +4607,7 @@ public static partial class AmosRunner
                                                 }
 
                                                 // Set the value at the right place in the multi-dimensional array
-                                                array.Set(rightValue, indices);
+                                                array.Set(AmosStore(arrayName, rightValue), indices);
                                             }
                                             else
                                             {
@@ -4627,6 +4668,8 @@ public static partial class AmosRunner
             next_line: pc++;
             
         }
+        // An AMOS program that ends shows what it drew last
+        if (Amos != null) { AmosPresent(graphics); graphics.PresentFrame(); onGraphicsChanged(); }
     }
 
     private static List<string> SplitMultipleCommands(string l) {
@@ -4769,7 +4812,8 @@ public static partial class AmosRunner
                 if (Math.Abs(div) < 0.000000001)
                     throw new DivideByZeroException("Division by zero");
 
-                res = Convert.ToDouble(res, CultureInfo.InvariantCulture) / div;
+                double num = Convert.ToDouble(res, CultureInfo.InvariantCulture);
+                res = AmosIntegers && IsWhole(num) && IsWhole(div) ? Math.Truncate(num / div) : num / div;
             } 
             // ✅ ADD THESE LINES HERE (before "else break"):
             else if (t.TryConsumeWord("MOD")) {
