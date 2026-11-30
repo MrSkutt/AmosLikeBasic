@@ -18,6 +18,7 @@ public static class Examples
             new Example("foresthop", "Forest Hop", "A whole platform game: parallax scrolling, a tile map, enemies and tracker music"),
             new Example("froghop", "Frog Hop", "Jump up through holes that slide sideways, floor by floor"),
             new Example("snake", "Snake", "The classic snake game, with tracker music"),
+            new Example("rock_blaster", "Rock Blaster", "Fly the 3D Starfighter and shoot the rocks before they hit you"),
             new Example("galaga", "Alien Formation", "A formation of rotating space ships"),
             new Example("tile_platformer", "Tile Platformer", "A hero running on a level made with the map editor"),
             new Example("adventure", "Text Adventure", "Type commands to walk between rooms and pick things up"),
@@ -26,6 +27,7 @@ public static class Examples
         new Group("Graphics and effects", new[]
         {
             new Example("oldschool_demo", "Oldschool Demo", "Copper bars, chrome bobs, a bouncing logo and a sine scroller, Amiga style"),
+            new Example("double_sine", "Double Sine", "A chain of bobs on a sine table that a second sine table pushes along, so the tail swings"),
             new Example("raster_bars", "Raster Bars", "Moving colour bars behind a picture, demo style"),
             new Example("boing", "Boing!", "The Amiga's bouncing ball from 1984, with its shadow, to a ProTracker module"),
             new Example("atari_st", "Atari ST Demo", "Raster bars in the ST's 512 colours, stars and a big scroller, to YM chip music"),
