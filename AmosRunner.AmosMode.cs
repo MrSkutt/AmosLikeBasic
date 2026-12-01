@@ -215,6 +215,8 @@ public static partial class AmosRunner
             (AmosKeys("Up") ? 1 : 0) | (AmosKeys("Down") ? 2 : 0) | (AmosKeys("Left") ? 4 : 0) |
             (AmosKeys("Right") ? 8 : 0) | (AmosKeys("Space") ? 16 : 0);
         amos.TickAmal();
+        amos.TickStosSprites();
+        StosLinesSinceFrame = 0;
         if (amos.Order.Count == 0) return;
         // The game is as big as the screens shown: exactly so at the first frame, and it only grows after
         var (lw, lh) = amos.Layout(exact: amos.Frames <= 1);

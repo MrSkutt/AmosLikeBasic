@@ -11,12 +11,14 @@ public static class StosBanks
     private static int Word(byte[] d, int p) => d[p] << 8 | d[p + 1];
     private static int Long(byte[] d, int p) => d[p] << 24 | d[p + 1] << 16 | d[p + 2] << 8 | d[p + 3];
 
-    public sealed record Sprite(int Width, int Height, int HotX, int HotY, byte[] Pixels);
+    // Mask: 1 where the sprite covers what is behind it (colour 0 too), 0 where it is see-through
+    public sealed record Sprite(int Width, int Height, int HotX, int HotY, byte[] Pixels, byte[] Mask);
 
     // A sprite bank ($19861987): for each resolution a long pointing (from itself) to its list, and
     // the number of sprites in each. A list has 8 bytes a sprite (where its data is, from the list's
     // start; its width in words of 16 dots; its height; its hot spot), then "PALT" and 16 colours,
-    // then the sprites: their bitplanes, word by word as on the screen, and a one-plane mask.
+    // then the sprites: a one-plane mask (a bit set where the sprite is see-through), then the
+    // bitplanes, word by word as on the screen.
     public static (List<Sprite> Sprites, int[] Palette) ReadSprites(byte[] d, int resolution)
     {
         var list = new List<Sprite>();
@@ -36,16 +38,20 @@ public static class StosBanks
             int at = block + Long(d, e), words = d[e + 4], h = d[e + 5];
             int w = words * 16;
             var pix = new byte[w * h];
+            var mask = new byte[w * h];
+            int image = at + words * 2 * h;
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)
                 {
-                    int g = at + (y * words + (x >> 4)) * planes * 2;
+                    int m = at + (y * words + (x >> 4)) * 2;
+                    if (m + 1 < d.Length && (Word(d, m) >> (15 - (x & 15)) & 1) == 0) mask[y * w + x] = 1;
+                    int g = image + (y * words + (x >> 4)) * planes * 2;
                     int bit = 15 - (x & 15), c = 0;
                     for (int p = 0; p < planes; p++)
                         if (g + p * 2 + 1 < d.Length && (Word(d, g + p * 2) >> bit & 1) != 0) c |= 1 << p;
                     pix[y * w + x] = (byte)c;
                 }
-            list.Add(new Sprite(w, h, d[e + 6], d[e + 7], pix));
+            list.Add(new Sprite(w, h, d[e + 6], d[e + 7], pix, mask));
         }
         return (list, palette);
     }

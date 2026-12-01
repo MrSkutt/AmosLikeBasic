@@ -78,6 +78,8 @@ public static class AmosDialect
         "stos title", "stos border", "stos paint", "stos polymark", "stos def scroll", "stos scroll",
         "stos zoom", "stos reduce", "stos appear", "stos shift", "stos psg", "stos music off", "stos music freeze",
         "stos music on", "stos music", "stos tempo", "stos transpose", "stos bload", "stos unpack",
+        "stos move x", "stos move y", "stos move on", "stos move off", "stos move freeze", "stos anim on",
+        "stos anim off", "stos anim freeze", "stos anim", "stos limit sprite", "stos limit mouse", "stos square",
     ];
 
     private static readonly (string Phrase, int Kind)[] AllKeywords =
@@ -253,8 +255,32 @@ public static class AmosDialect
             if (th < 0) return "IF " + Expr(st[2..].Trim(), arrays) + " THEN";
             var cond = st[2..th].Trim();
             var rest = st[(th + 4)..].Trim();
-            int el = IndexOfWord(rest, "else");
+            int el = MatchingElse(rest);
             string thenPart = el >= 0 ? rest[..el] : rest, elsePart = el >= 0 ? rest[(el + 4)..] : "";
+            // An If inside the Then or the Else: a block, so that its own Then and Else stay its own
+            if (SplitStatements(thenPart).Concat(SplitStatements(elsePart)).Any(x => StartsWord(x.Trim(), "if")))
+            {
+                IEnumerable<string> Body(string p)
+                {
+                    p = p.Trim().TrimEnd(':').Trim();
+                    if (Regex.IsMatch(p, @"^\d+$")) { yield return "GOTO " + p; yield break; }
+                    var parts = SplitStatements(p);
+                    for (int k = 0; k < parts.Count; k++)
+                    {
+                        var s = parts[k].Trim();
+                        var t = StartsWord(s, "if")
+                            ? TranslateStatement(string.Join(" : ", parts.Skip(k).Select(x => x.Trim())), lineNo, arrays, procs, loops, warnings)
+                            : TranslateStatement(s, lineNo, arrays, procs, loops, warnings);
+                        foreach (var l in t.Split('\n')) if (l.Length > 0) yield return l;
+                        if (StartsWord(s, "if")) yield break;
+                    }
+                }
+                var block = new List<string> { "IF " + Expr(cond, arrays) + " THEN" };
+                block.AddRange(Body(thenPart));
+                if (el >= 0) { block.Add("ELSE"); block.AddRange(Body(elsePart)); }
+                block.Add("END IF");
+                return string.Join("\n", block);
+            }
             string Part(string p)
             {
                 p = p.Trim();
@@ -544,6 +570,28 @@ public static class AmosDialect
         }
         return Regex.Replace(sb.ToString(), @"\s{2,}", " ").Trim();
     }
+
+    // The Else of the If a one-line If's rest belongs to: an If in between takes the next Else
+    public static int MatchingElse(string rest)
+    {
+        bool q = false;
+        int depth = 0;
+        for (int i = 0; i + 2 <= rest.Length; i++)
+        {
+            if (rest[i] == '"') q = !q;
+            if (q || i > 0 && IsIdentChar(rest[i - 1])) continue;
+            var tail = rest.AsSpan(i);
+            if (tail.Length >= 2 && tail[..2].Equals("if", StringComparison.OrdinalIgnoreCase) && (tail.Length == 2 || !IsIdentChar(tail[2]))) depth++;
+            else if (tail.Length >= 4 && tail[..4].Equals("else", StringComparison.OrdinalIgnoreCase) && (tail.Length == 4 || !IsIdentChar(tail[4])))
+            {
+                if (depth == 0) return i;
+                depth--;
+            }
+        }
+        return -1;
+    }
+
+    private static bool IsIdentChar(char c) => char.IsLetterOrDigit(c) || c == '_' || c == '$' || c == '#';
 
     private static bool IsWordOperator(string w) =>
         w.ToUpperInvariant() is "AND" or "OR" or "NOT" or "XOR" or "MOD" or "TO" or "STEP" or "GOTO" or "GOSUB" or "THEN" or "ELSE";

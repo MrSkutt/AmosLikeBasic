@@ -36,7 +36,7 @@ You can write STOS code yourself too. Start with the line above and give every l
 
 ## What is different in STOS mode
 
-STOS mode has AMOS mode's numbers: whole numbers unless a variable ends in `#` or a number has decimals, `7 / 2` is 3, and true is -1. On top of that:
+STOS mode has AMOS mode's numbers: whole numbers unless a variable ends in `#` or a number has decimals, `7 / 2` is 3, and true is -1. STOS moved its sprites fifty times a second whatever the program did, so a program could wait in a loop such as `repeat : until movon(1)=0` without `wait vbl`. STOS mode lets a frame go by after as many lines as an ST would run in one, so such loops work, and programs without `wait vbl` run at about the speed they had on the ST. On top of that:
 
 - **Line numbers.** `goto 100`, `gosub 1000`, `on x goto 10,20,30` and `restore 500` go to line numbers. The number can be worked out as the program runs, as in `gosub 5000+level*100`.
 - **The screens.** The ST shows one screen, `physic`. Programs draw on `logic`, which is `physic` unless the program draws behind the scenes. `back` is the screen behind the sprites. `logic=back`, `screen swap`, `screen copy back to physic` and `cls back` work as in STOS. A screen bank (`reserve as screen 5`) is a screen of its own, and its number can be used wherever a screen goes.
@@ -44,6 +44,7 @@ STOS mode has AMOS mode's numbers: whole numbers unless a variable ends in `#` o
 - **Resolutions.** `mode 0` is 320 x 200 in 16 colours, `mode 1` is 640 x 200 in 4 colours and `mode 2` is 640 x 400 in black and white.
 - **Pictures.** `load "title.pi1",back` reads Degas pictures (`.PI1` – `.PI3`, packed `.PC1` – `.PC3`) and Neochrome pictures (`.NEO`) into a screen or a screen bank. `unpack 5,physic` unpacks a picture packed with the Compact extension, from a bank or from where `bload` put it. `zoom`, `reduce` and `appear` copy pictures between screens, and `screen$` grabs a block of a screen to put back later.
 - **Banks.** `load "sprites.mbk"` loads a bank: sprites become the images of `sprite`, `put sprite` and the like, in the screen's resolution; screens, packed pictures, music and memory banks work too. `bload "file",start(10)` puts a file in memory as it is.
+- **Sprites that move by themselves.** `move x 1,"(1,2,100)L"` moves sprite 1 two dots every frame, a hundred times, and then again from the start (`L`); a number before the first bracket is where it starts, and `E` and a number after the last stops the sprite there. `anim 1,"(3,5)(4,5)L"` shows image 3 for five frames, then image 4, and so on. `move on`, `anim on`, `move off`, `anim off` and `move freeze` start and stop them, `movon(1)` tells whether sprite 1 still moves, `detect(1)` gives the colour under it, and `limit sprite` keeps the sprites inside an area of the screen.
 - **Music.** `music 1` plays the first tune of the music bank (bank 3) on the ST's sound chip, as STOS's own player does: its notes, envelopes and loops. `music off`, `music freeze`, `music on`, `tempo` and `transpose` work as in STOS.
 - **Files.** `open in #1,"scores.dat"`, `input #1,a,b$`, `line input #1,a$`, `print #1,x` and `close #1` read and write files.
 - **Text windows.** `windopen 1,5,5,30,10,1` opens a window with a border, `title` names it, and `print`, `locate`, `clw` and `cls` stay inside it. `window n` goes back to another window and `windel` closes one.
@@ -60,7 +61,6 @@ Lines 1890, 1900, 1910, 1920 ...: sprite animation is not in STOS mode yet, and 
 
 Not in STOS mode yet:
 
-- `move` and `anim`, which move and animate sprites by themselves;
 - `get sprite`, which grabs a sprite from a screen;
 - extensions other than Compact, such as The Missing Link;
 - machine code, and the memory commands `copy` and `fill`.

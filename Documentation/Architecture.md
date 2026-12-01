@@ -383,6 +383,11 @@ disk images (`.ST`, `.MSA`, FAT12). An ST path such as `"\screens\title.neo"` is
 the top of the disk (`AmosRunner.AmosPath`); string literals keep their backslashes, as AMOS and
 STOS have no escapes in strings.
 
+`move x`, `move y` and `anim` strings become `StosMove` and `StosAnim` (`AmosMachine.Stos.cs`),
+which `AmosMachine.TickStosSprites` steps at every frame. As STOS moved sprites in an interrupt,
+programs wait for them in loops without `wait vbl`; so the interpreter's main loop presents a frame
+after `StosLinesPerFrame` STOS lines without one (a line counts when the program comes to a new source line or jumps back) (`StosLinesSinceFrame`, reset by `AmosPresent`).
+
 ## 5. A frame: from `WAIT VBL` to the screen
 
 Layers are `GpuLayer`s in `AmosGraphics.ActiveFrame`, each with one `WriteableBitmap` at the

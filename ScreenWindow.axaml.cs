@@ -69,8 +69,10 @@ public partial class ScreenWindow : Window
         void Move(Avalonia.Input.PointerEventArgs e)
         {
             var p = e.GetPosition(ScreenControl);
-            GameMouse.X = (int)p.X;
-            GameMouse.Y = (int)p.Y;
+            // Through the rectangle the picture is drawn in (a monitor frame puts it inside the glass)
+            var (x, y) = ScreenControl.Graphics?.ToGamePixels(p) ?? ((int)p.X, (int)p.Y);
+            GameMouse.X = x;
+            GameMouse.Y = y;
         }
         PointerMoved += (_, e) => Move(e);
         PointerPressed += (_, e) =>

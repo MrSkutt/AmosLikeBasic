@@ -13,6 +13,15 @@ namespace AmosLikeBasic;
 public static partial class AmosRunner
 {
     internal static StosSound? StosSounds;
+    private static List<string>? _stosDir;
+    private static int _stosDirAt;
+
+    // STOS moved its sprites in the frame's interrupt, so a program could wait for them in a loop
+    // without wait vbl. STOS mode lets a frame go by after as many STOS lines as an ST ran in one,
+    // which also keeps games without wait vbl at the speed they had. 25 is an estimate: STOS on an
+    // 8 MHz ST ran a game loop of some 17 lines about one and a half times a frame.
+    internal static int StosLinesSinceFrame;
+    internal static int StosLinesPerFrame = 25;
 
     private static bool _stosBuiltinsAdded;
 
@@ -26,8 +35,8 @@ public static partial class AmosRunner
             ["STOS_LOGIC"] = new(1, 1, (_, _) => (double)AmosMachine.StosAddress(Amos!.LogicNo)),
             ["STOS_BACK"] = new(1, 1, (_, _) => (double)AmosMachine.StosAddress(Amos!.BackNo)),
             ["STOS_MODE"] = new(1, 1, (_, _) => (double)Amos!.StosResolution),
-            ["STOS_XMOUSE"] = new(1, 1, (_, _) => (double)(Amos!.MouseX - (StosPhysic(Amos)?.DisplayX ?? 128))),
-            ["STOS_YMOUSE"] = new(1, 1, (_, _) => (double)(Amos!.MouseY - (StosPhysic(Amos)?.DisplayY ?? 42))),
+            ["STOS_XMOUSE"] = new(1, 1, (_, _) => (double)StosMouse(Amos!).X),
+            ["STOS_YMOUSE"] = new(1, 1, (_, _) => (double)StosMouse(Amos!).Y),
             ["STOS_XCURS"] = new(1, 1, (_, _) => (double)(Amos!.Current?.CursorX ?? 0)),
             ["STOS_YCURS"] = new(1, 1, (_, _) => (double)(Amos!.Current?.CursorY ?? 0)),
             ["STOS_START"] = new(1, 1, (a, _) =>
@@ -48,7 +57,7 @@ public static partial class AmosRunner
                 var amos = Amos!;
                 int n = Round(a[0]);
                 int x, y;
-                if (n == 0) { x = amos.MouseX - (StosPhysic(amos)?.DisplayX ?? 128); y = amos.MouseY - (StosPhysic(amos)?.DisplayY ?? 42); }
+                if (n == 0) (x, y) = StosMouse(amos);
                 else if (amos.Sprites.TryGetValue(n, out var s)) { x = s.X; y = s.Y; }
                 else return 0.0;
                 foreach (var (z, r) in amos.Zones.OrderBy(k => k.Key))
@@ -68,7 +77,50 @@ public static partial class AmosRunner
                         bits |= 1L << k;
                 return (double)bits;
             }),
-            ["STOS_MOVON"] = new(1, 1, (_, _) => 0.0),
+            // detect(n): the colour of the screen under sprite n's hot spot
+            ["STOS_DETECT"] = new(1, 1, (a, _) =>
+                Amos!.Sprites.TryGetValue(Round(a[0]), out var s) && StosPhysic(Amos) is { } ph ? Math.Max(0, ph.Point(s.X, s.Y)) : 0.0),
+            // hunt(from to end, a$): where the text is in memory, or 0
+            ["STOS_HUNT"] = new(3, 3, (a, _) =>
+            {
+                var amos = Amos!;
+                long from = (long)Num(a[0]), to = (long)Num(a[1]);
+                var text = ValueToString(a[2]);
+                if (text.Length == 0) return 0.0;
+                for (long p = from; p + text.Length <= to && p - from < 4 << 20; p++)
+                {
+                    int i = 0;
+                    while (i < text.Length && amos.ReadByte(p + i) == (byte)text[i]) i++;
+                    if (i == text.Length) return (double)p;
+                }
+                return 0.0;
+            }),
+            // movon(n): 1 while sprite n moves (programs test it with = 0 and with > 0)
+            // dir first$("*.zol", attr): the first file that matches, or ""; dir next$ the next
+            ["STOS_DIRFIRST$"] = new(1, 2, (a, _) =>
+            {
+                var pattern = ValueToString(a[0]).Replace('\\', '/');
+                if (pattern.Contains(':')) pattern = pattern[(pattern.IndexOf(':') + 1)..];
+                pattern = pattern.TrimStart('/');
+                string folder = ResourceLoader.ProjectFolder ?? ".";
+                int slash = pattern.LastIndexOf('/');
+                if (slash >= 0)
+                {
+                    try { folder = Path.GetDirectoryName(AmosPath(pattern[..slash] + "/x")) ?? folder; } catch (Exception) { }
+                    var dir = Path.Combine(folder, pattern[..slash]);
+                    if (Directory.Exists(dir)) folder = dir;
+                    pattern = pattern[(slash + 1)..];
+                }
+                var rx = new System.Text.RegularExpressions.Regex("^" + System.Text.RegularExpressions.Regex.Escape(pattern).Replace("\\*", ".*").Replace("\\?", ".") + "$",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                _stosDir = Directory.Exists(folder)
+                    ? Directory.EnumerateFiles(folder).Select(Path.GetFileName).Where(n => n != null && rx.IsMatch(n!) && !n!.StartsWith('.')).Select(n => n!.ToUpperInvariant()).OrderBy(n => n).ToList()
+                    : new List<string>();
+                _stosDirAt = 0;
+                return _stosDir.Count > 0 ? _stosDir[_stosDirAt++] : "";
+            }),
+            ["STOS_DIRNEXT$"] = new(0, 1, (_, _) => _stosDir != null && _stosDirAt < _stosDir.Count ? _stosDir[_stosDirAt++] : ""),
+            ["STOS_MOVON"] = new(1, 1, (a, _) => Amos!.Moving(Round(a[0])) ? 1.0 : 0.0),
             // A file for open in / open out: found as AMOS mode finds files, or a new one in the program's folder
             ["STOS_PATH$"] = new(1, 1, (a, _) =>
             {
@@ -114,6 +166,14 @@ public static partial class AmosRunner
             NativeBuiltins[name] = fn;
             BuiltinFunctions.Add(name);
         }
+    }
+
+    // The mouse on the screen, kept inside the area of limit mouse
+    private static (int X, int Y) StosMouse(AmosMachine amos)
+    {
+        int x = amos.MouseX - (StosPhysic(amos)?.DisplayX ?? 128), y = amos.MouseY - (StosPhysic(amos)?.DisplayY ?? 42);
+        if (amos.MouseLimit is { } m) { x = Math.Clamp(x, m.X1, m.X2); y = Math.Clamp(y, m.Y1, m.Y2); }
+        return (x, y);
     }
 
     private static AmosScreen? StosPhysic(AmosMachine amos) => amos.Screens.TryGetValue(amos.PhysicNo, out var s) ? s : null;
@@ -190,9 +250,6 @@ public static partial class AmosRunner
                 Array.Copy(pic.Palette, s.Palette, 16);
                 break;
             }
-            case "Data":
-                amos.Memory[n] = (byte[])bank.Data.Clone();
-                break;
             case "Sprites":
             {
                 // The images of the sprites in the screen's resolution, numbered from 1
@@ -200,7 +257,7 @@ public static partial class AmosRunner
                 for (int i = 0; i < sprites.Count; i++)
                 {
                     var sp = sprites[i];
-                    var img = new AmosImage(sp.Width, sp.Height) { HotX = sp.HotX, HotY = sp.HotY };
+                    var img = new AmosImage(sp.Width, sp.Height) { HotX = sp.HotX, HotY = sp.HotY, Mask = sp.Mask };
                     Array.Copy(sp.Pixels, img.Pixels, sp.Pixels.Length);
                     amos.Images[i + 1] = img;
                 }
@@ -213,6 +270,8 @@ public static partial class AmosRunner
                 amos.Banks[n] = new AmosBank { Number = n, Type = bank.Kind, Data = bank.Data };
                 break;
         }
+        // Every bank but a screen is in memory too, for start, peek and hunt
+        if (bank.Kind != "Screen") amos.Memory[n] = (byte[])bank.Data.Clone();
     }
 
     // A picture into a screen; on the physical screen its colours are shown at once
@@ -411,23 +470,76 @@ public static partial class AmosRunner
             case "STOSMUSICON": StosSounds?.FreezeMusic(false); break;
             case "STOSTEMPO": StosSounds?.MusicTempo(I(0)); break;
             case "STOSTRANSPOSE": StosSounds?.MusicTranspose(I(0)); break;
+            // ── Sprites that move and animate by themselves (AmosMachine.TickStosSprites) ──
+            case "STOSMOVEX":
+                amos.MoveX[I(0)] = StosMove.Parse(S(1));
+                break;
+            case "STOSMOVEY":
+                amos.MoveY[I(0)] = StosMove.Parse(S(1));
+                break;
+            case "STOSANIM":
+                amos.Anims[I(0)] = StosAnim.Parse(S(1));
+                break;
+            case "STOSMOVEON":
+            case "STOSMOVEOFF":
+            case "STOSANIMON":
+            case "STOSANIMOFF":
+            {
+                bool anim = key.StartsWith("STOSANIM"), on = key.EndsWith("ON");
+                var which = count > 0 ? new List<int> { I(0) }
+                    : (anim ? amos.Anims.Keys : amos.MoveX.Keys.Concat(amos.MoveY.Keys)).Distinct().ToList();
+                if (anim) amos.AnimsFrozen = false; else amos.MovesFrozen = false;
+                foreach (var n in which)
+                {
+                    if (!amos.Sprites.TryGetValue(n, out var sp)) amos.Sprites[n] = sp = new AmosObject { On = false };
+                    if (anim)
+                    {
+                        if (!amos.Anims.TryGetValue(n, out var an)) continue;
+                        if (!on) an.Active = false;
+                        else if (an.Pending || !an.Active && !an.Finished) { int img = sp.Image; an.Begin(ref img); sp.Image = img; }
+                    }
+                    else
+                        foreach (var (moves, isX) in new[] { (amos.MoveX, true), (amos.MoveY, false) })
+                        {
+                            if (!moves.TryGetValue(n, out var mv)) continue;
+                            if (!on) { mv.Active = false; continue; }
+                            if (!mv.Pending && (mv.Active || mv.Finished)) continue;
+                            int pos = isX ? sp.X : sp.Y;
+                            mv.Begin(ref pos);
+                            if (isX) sp.X = pos; else sp.Y = pos;
+                        }
+                }
+                break;
+            }
+            case "STOSMOVEFREEZE": amos.MovesFrozen = true; break;
+            case "STOSANIMFREEZE": amos.AnimsFrozen = true; break;
+            case "STOSLIMITMOUSE":
+                amos.MouseLimit = count >= 4 ? (Math.Min(I(0), I(2)), Math.Min(I(1), I(3)), Math.Max(I(0), I(2)), Math.Max(I(1), I(3))) : null;
+                break;
+            case "STOSLIMITSPRITE":
+                amos.SpriteLimit = count >= 4 ? (I(0), I(1), I(2), I(3)) : null;
+                break;
             case "STOSGETPALETTE":
             {
                 var s = amos.StosScreen(L(0));
                 Array.Copy(s.Palette, amos.StosPalette, 16);
+                amos.Screens[0].FadeTarget = null;
                 break;
             }
             case "STOSPALETTE":
+                amos.Screens[0].FadeTarget = null;   // new colours end a fade
                 for (int i = 0; i < count && i < 16; i++)
                     if (val(i) is { } v) amos.StosPalette[i] = StColour(v);
                 break;
             case "STOSCOLOUR":
+                amos.Screens[0].FadeTarget = null;
                 amos.StosPalette[I(0) & 15] = StColour(val(1));
                 break;
             case "STOSFADE":
             {
                 var s = amos.Screens[0];   // its palette is the shared one
                 s.FadeSpeed = Math.Max(1, I(0, 1));
+                s.FadeStep = 37;           // the ST has 8 steps of each colour
                 s.FadeCount = 0;
                 var target = new int[32];
                 if (count <= 1) Array.Fill(target, 0, 0, 16);
@@ -444,6 +556,7 @@ public static partial class AmosRunner
             {
                 var s = amos.Screens[0];
                 s.FadeSpeed = Math.Max(1, I(0, 1));
+                s.FadeStep = 37;
                 s.FadeCount = 0;
                 var from = amos.StosScreen(L(1)).Palette;
                 var target = Enumerable.Repeat(-1, 32).ToArray();
@@ -463,8 +576,8 @@ public static partial class AmosRunner
                 // The sprite is drawn into the screens behind it, where it stays
                 if (amos.Sprites.TryGetValue(I(0), out var sp) && amos.Images.TryGetValue(sp.Image, out var img))
                 {
-                    StosPhysic(amos)?.Paste(img, sp.X, sp.Y, transparent0: true);
-                    if (amos.Screens.TryGetValue(amos.BackNo, out var back)) back.Paste(img, sp.X, sp.Y, transparent0: true);
+                    if (StosPhysic(amos) is { } ph) amos.PasteStosSprite(ph, img, sp.X, sp.Y, ph.Pixels);
+                    if (amos.Screens.TryGetValue(amos.BackNo, out var back)) amos.PasteStosSprite(back, img, sp.X, sp.Y, back.Pixels);
                 }
                 break;
             }
@@ -552,6 +665,16 @@ public static partial class AmosRunner
                 break;
             case "STOSBORDER":
                 break;
+            case "STOSSQUARE":
+            {
+                // square w, h, border: a frame of w by h characters at the cursor, which goes inside it
+                int cx = logic.WinX + logic.CursorX, cy = logic.WinY + logic.CursorY, w = Math.Max(2, I(0)), h = Math.Max(2, I(1));
+                logic.Box(cx * 8 + 3, cy * 8 + 3, (cx + w) * 8 - 4, (cy + h) * 8 - 4, logic.Pen);
+                if (I(2) > 1) logic.Box(cx * 8 + 1, cy * 8 + 1, (cx + w) * 8 - 2, (cy + h) * 8 - 2, logic.Pen);
+                logic.CursorX = Math.Min(logic.TextCols - 1, logic.CursorX + 1);
+                logic.CursorY = Math.Min(logic.TextRows - 1, logic.CursorY + 1);
+                break;
+            }
             case "STOSSHIFT":
                 amos.ShiftSpeed = Math.Max(0, I(0));
                 amos.ShiftCount = 0;

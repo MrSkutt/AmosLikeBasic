@@ -126,10 +126,10 @@ public class StosModeTests
     [AvaloniaFact]
     public void Commands_not_done_yet_are_reported_and_left_out()
     {
-        var t = StosDialect.ToAmos(StosDialect.Marker + "\n10 anim 1,\"(1,5)(2,5)L\" : anim on\n20 if a=1 then move x 1,\"(1,1,1)\"\n30 a=1");
-        Assert.Contains(t.Warnings, w => w.Contains("sprite animation") && w.Contains("Line 2"));
-        Assert.Contains(t.Warnings, w => w.Contains("sprite movement") && w.Contains("Line 3"));
-        var (r, v) = Stos("10 anim 1,\"(1,5)L\"\n20 if 1=1 then move x 1,\"(1,1,1)\"\n30 a=5");
+        var t = StosDialect.ToAmos(StosDialect.Marker + "\n10 get sprite 1,0,0,1\n20 if a=1 then call 12\n30 a=1");
+        Assert.Contains(t.Warnings, w => w.Contains("grabbing sprites") && w.Contains("Line 2"));
+        Assert.Contains(t.Warnings, w => w.Contains("machine code") && w.Contains("Line 3"));
+        var (r, v) = Stos("10 get sprite 1,0,0,1\n20 if 1=1 then call 12\n30 a=5");
         Assert.True(r.Errors.Count == 0, r.Describe());
         Assert.Equal(5, V(v, "a"));
     }
@@ -234,9 +234,9 @@ public class StosModeTests
         d.AddRange(new byte[] { 1, 2, 3, 1 });   // 1 word wide, 2 high, hot spot 3, 1
         d.AddRange("PALT"u8.ToArray());
         for (int i = 0; i < 16; i++) d.AddRange(Word(i == 1 ? 0x700 : 0));
+        d.AddRange(new byte[] { 0x7F, 0xFF, 0x7F, 0xFF });           // the mask first: only the left dots cover
         d.AddRange(new byte[] { 0x80, 0, 0, 0, 0, 0, 0, 0 });        // line 0: plane 0
         d.AddRange(new byte[] { 0, 0, 0, 0, 0, 0, 0x80, 0 });        // line 1: plane 3
-        d.AddRange(new byte[4]);                                     // the mask
         var (sprites, palette) = StosBanks.ReadSprites(d.ToArray(), 0);
         Assert.Single(sprites);
         Assert.Equal(16, sprites[0].Width);
@@ -244,6 +244,8 @@ public class StosModeTests
         Assert.Equal(3, sprites[0].HotX);
         Assert.Equal(1, sprites[0].Pixels[0]);
         Assert.Equal(8, sprites[0].Pixels[16]);
+        Assert.Equal(1, sprites[0].Mask[0]);
+        Assert.Equal(0, sprites[0].Mask[1]);
         Assert.Equal(0xFF0000, palette[1]);
     }
 
@@ -368,5 +370,110 @@ public class StosModeTests
             Assert.Equal(3, V(v, "c"));                // STOS's strings have no escapes
         }
         finally { ResourceLoader.ProjectFolder = old; }
+    }
+
+    // ── Step 3: sprites that move and animate by themselves ───────────────
+    [Fact]
+    public void A_move_string_steps_loops_and_ends()
+    {
+        var m = StosMove.Parse("10(2,3,2)(1,-1,1)L");
+        int x = 0;
+        m.Begin(ref x);
+        Assert.Equal(10, x);                     // the start
+        var seen = new List<int>();
+        for (int f = 0; f < 6; f++) { m.Tick(ref x); seen.Add(x); }
+        Assert.Equal(new[] { 10, 13, 13, 16, 15, 10 }, seen.Take(6));   // every 2nd frame +3, twice; then -1; then again from 10
+        var e = StosMove.Parse("(1,4,0)e10");
+        int y = 0;
+        e.Begin(ref y);
+        for (int f = 0; f < 10; f++) e.Tick(ref y);
+        Assert.Equal(10, y);                     // stops where E says, though 4 does not go into 10
+        Assert.False(e.Active);
+    }
+
+    [Fact]
+    public void An_anim_string_shows_each_image_for_its_frames()
+    {
+        var a = StosAnim.Parse("(5,2)(6,1)");
+        int img = 0;
+        a.Begin(ref img);
+        var seen = new List<int> { img };
+        for (int f = 0; f < 4; f++) { a.Tick(ref img); seen.Add(img); }
+        Assert.Equal(new[] { 5, 5, 6, 6, 6 }, seen);   // no L: it stays on the last image
+        Assert.False(a.Active);
+    }
+
+    [AvaloniaFact]
+    public void A_program_can_wait_for_a_sprite_to_stop_moving()
+    {
+        // No wait vbl: the sprite moves on by itself while the program loops, as in STOS
+        var (r, v) = Stos("""
+            10 sprite 1,10,50,1
+            20 move x 1,"(1,2,20)" : anim 1,"(3,1)(4,1)L" : move on : anim on
+            30 repeat : until movon(1)=0
+            40 x=x sprite(1) : i=1
+            """, 4);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.Equal(50, V(v, "x"));
+        Assert.Equal(1, V(v, "i"));
+    }
+
+    [AvaloniaFact]
+    public void Move_on_starts_new_moves_but_not_ones_that_have_ended()
+    {
+        // The fall has ended; moving right must not make the sprite fall again (Parabellum)
+        var (r, v) = Stos("""
+            10 sprite 1,50,50,1
+            20 move y 1,"(1,1,16)" : move on 1
+            30 repeat : until movon(1)=0
+            40 move x 1,"(1,2,8)" : move on 1
+            50 repeat : until movon(1)=0
+            60 x=x sprite(1) : y=y sprite(1)
+            70 move off 1 : move x 1,"(1,1,4)" : move on 1 : move off 1 : move on 1
+            80 if movon(1) > 0 then goto 80
+            90 z=x sprite(1)
+            """, 4);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.Equal(66, V(v, "x"));
+        Assert.Equal(66, V(v, "y"));
+        Assert.Equal(70, V(v, "z"));      // stopped by move off, started again by move on
+    }
+
+    [AvaloniaFact]
+    public void Taking_a_string_from_a_string_takes_out_every_copy()
+    {
+        var (r, v) = Stos("10 wave=1 : r$=\"phase\"+(str$(wave)-\" \")+\".zol\" : s$=\"banana\"-\"an\"");
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.Equal("phase1.zol", v["r$"]);
+        Assert.Equal("ba", v["s$"]);
+    }
+
+    [AvaloniaFact]
+    public void An_else_belongs_to_the_nearest_if()
+    {
+        // Zoltar: "if t=0 then x=... : if x<255 then ... else ..." - the Else is the inner If's
+        var (r, v) = Stos("""
+            10 t=0 : x=3 : a=0 : b=0 : c=0
+            20 if t=0 then a=1 : if x<255 then b=1 else b=2 : c=9
+            30 if t=1 then d=1 : if x<255 then e=1 else e=2
+            40 if t=0 then if x>5 then f=1 else f=2 else f=3
+            """);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.Equal(1, V(v, "a"));
+        Assert.Equal(1, V(v, "b"));
+        Assert.Equal(0, V(v, "c"));       // c=9 is the inner Else's
+        Assert.False(v.ContainsKey("e") && V(v, "e") != 0);
+        Assert.Equal(2, V(v, "f"));
+    }
+
+    [AvaloniaFact]
+    public void The_mouse_is_found_inside_a_monitor_frame()
+    {
+        // The picture drawn at (40, 30), twice as big as the game: the mouse at its middle is the game's middle
+        var g = new AmosGraphics();
+        g.Screen(320, 200);
+        g.PictureRect = new Avalonia.Rect(40, 30, 640, 400);
+        Assert.Equal((160, 100), g.ToGamePixels(new Avalonia.Point(40 + 320, 30 + 200)));
+        Assert.Equal((0, 0), g.ToGamePixels(new Avalonia.Point(40, 30)));
     }
 }

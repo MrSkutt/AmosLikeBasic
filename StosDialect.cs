@@ -40,25 +40,23 @@ public static class StosDialect
         "title", "border", "inverse", "cup", "cdown", "cleft", "cright", "paint", "polymark", "def scroll",
         "scroll", "zoom", "reduce", "appear", "default", "mode", "load", "home", "shift", "psg",
         "music off", "music freeze", "music on", "music", "tempo", "transpose", "bload", "unpack",
+        "move x", "move y", "move on", "move off", "move freeze", "anim on", "anim off", "anim freeze", "anim",
+        "limit sprite", "limit mouse", "square",
     ];
 
     // STOS commands with no meaning here: the ST's desktop, keyboard, mouse pointer and editor
     private static readonly string[] StosIgnored =
     [
         "key off", "key on", "click off", "click on", "click", "curs off", "curs on", "curs", "flash off",
-        "flash", "auto back", "key speed", "limit mouse", "change mouse", "break off", "break on", "put key",
-        "clear key", "fkey", "key", "menu", "follow", "language", "set mark", "clip", "limit sprite",
-        "priority", "under", "shade", "writing", "set curs", "hardcopy", "windmove", "windcopy", "redraw",
-        "charcopy", "square", "previous", "mnbar", "mnselect", "on menu", "off", "freeze", "unfreeze", "clear",
+        "flash", "auto back", "key speed", "change mouse", "break off", "break on", "put key",
+        "clear key", "fkey", "key", "menu", "follow", "language", "set mark", "clip", "priority", "under", "shade", "writing", "set curs", "hardcopy", "windmove", "windcopy", "redraw",
+        "charcopy", "previous", "mnbar", "mnselect", "on menu", "off", "freeze", "unfreeze", "clear",
     ];
 
     // STOS commands AMOS mode does not do yet, and what they are for
     private static readonly (string Name, string What)[] StosLater =
     [
-        ("move x", "sprite movement"), ("move y", "sprite movement"), ("move on", "sprite movement"),
-        ("move off", "sprite movement"), ("move freeze", "sprite movement"), ("move", "sprite movement"),
-        ("anim on", "sprite animation"), ("anim off", "sprite animation"), ("anim freeze", "sprite animation"),
-        ("anim", "sprite animation"), ("get sprite", "grabbing sprites"), ("voice", "voice on and off"),
+        ("get sprite", "grabbing sprites"), ("voice", "voice on and off"),
         ("bsave", "binary files"),
         ("save", "saving"), ("earc", "arcs"), ("arc", "arcs"), ("epie", "arcs"), ("pie", "arcs"), ("call", "machine code"),
         ("trap", "machine code"), ("copy", "memory copies"), ("fill", "memory fills"), ("bgrab", "memory copies"),
@@ -163,7 +161,7 @@ public static class StosDialect
         }
         var cond = Expression(st[2..th].Trim(), ctx);
         var rest = st[(th + 4)..].Trim();
-        int el = IndexOfWord(rest, "else");
+        int el = AmosDialect.MatchingElse(rest);
         string thenPart = el >= 0 ? rest[..el] : rest, elsePart = el >= 0 ? rest[(el + 4)..] : "";
         string Part(string p)
         {
@@ -277,7 +275,7 @@ public static class StosDialect
         ("x mouse", "STOS_XMOUSE(0)"), ("y mouse", "STOS_YMOUSE(0)"), ("physic", "STOS_PHYSIC(0)"),
         ("logic", "STOS_LOGIC(0)"), ("back", "STOS_BACK(0)"), ("xcurs", "STOS_XCURS(0)"),
         ("ycurs", "STOS_YCURS(0)"), ("free", "100000"), ("pi", "3.14159265358979"), ("mode", "STOS_MODE(0)"),
-        ("errn", "0"), ("errl", "0"), ("drive", "0"), ("language", "0"), ("accnb", "0"), ("detect", "0"),
+        ("dir next$", "STOS_DIRNEXT$(0)"), ("errn", "0"), ("errl", "0"), ("drive", "0"), ("language", "0"), ("accnb", "0"),
     ];
 
     private static readonly string[] NoBrackets = ["jleft", "jright", "jup", "jdown", "fire", "joy"];
@@ -286,8 +284,8 @@ public static class StosDialect
     [
         ("zone", "STOS_ZONE"), ("collide", "STOS_COLLIDE"), ("screen$", "STOS_SCREENGET"), ("movon", "STOS_MOVON"),
         ("start", "STOS_START"), ("length", "STOS_LENGTH"), ("flip$", "STOS_FLIP$"), ("colour", "STOS_COLOUR"),
-        ("deg", "STOS_DEG"), ("rad", "STOS_RAD"), ("tab", "STOS_TAB"), ("hunt", "0*"), ("varptr", "0*"),
-        ("dreg", "0*"), ("areg", "0*"), ("psg", "STOS_PSG"), ("xgraphic", "STOS_XGRAPHIC"),
+        ("deg", "STOS_DEG"), ("rad", "STOS_RAD"), ("tab", "STOS_TAB"), ("hunt", "STOS_HUNT"), ("varptr", "0*"),
+        ("dir first$", "STOS_DIRFIRST$"), ("dir next$", "STOS_DIRNEXT$"), ("detect", "STOS_DETECT"), ("dreg", "0*"), ("areg", "0*"), ("psg", "STOS_PSG"), ("xgraphic", "STOS_XGRAPHIC"),
         ("ygraphic", "STOS_YGRAPHIC"), ("xtext", "STOS_XTEXT"), ("ytext", "STOS_YTEXT"),
     ];
 

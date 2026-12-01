@@ -27,7 +27,7 @@ public sealed class AmosScreen
     // Dual Playfield: the back playfield takes its colours from places 8 - 15 of the front one
     public AmosScreen? PaletteFrom;
     public int[]? FadeTarget;           // 0xRRGGBB, or -1 to leave a colour as it is
-    public int FadeSpeed = 1, FadeCount;
+    public int FadeSpeed = 1, FadeCount, FadeStep = 17;   // a step of 17 is one of AMOS's 16
 
     public int Ink = 2, Paper = 0, Outline = 2;       // graphics colours
     public int Pen = 2, TextPaper = 0;                // text colours
@@ -342,6 +342,7 @@ public sealed class AmosImage(int width, int height)
     public int Height { get; } = height;
     public byte[] Pixels { get; } = new byte[width * height];
     public int HotX, HotY;
+    public byte[]? Mask;    // STOS's sprites: 1 where the image covers what is behind it, colour 0 too
 }
 
 public sealed class AmosRainbow
@@ -445,7 +446,7 @@ public sealed partial class AmosMachine
                 for (int sh = 16; sh >= 0; sh -= 8)
                 {
                     int a = (c >> sh) & 0xFF, b = (t >> sh) & 0xFF;
-                    a = a < b ? Math.Min(b, a + 17) : Math.Max(b, a - 17);
+                    a = a < b ? Math.Min(b, a + s.FadeStep) : Math.Max(b, a - s.FadeStep);
                     if (a != b) done = false;
                     n |= a << sh;
                 }
@@ -539,7 +540,7 @@ public sealed partial class AmosMachine
                 foreach (var (_, spr) in Sprites)
                 {
                     if (spr.On && Images.TryGetValue(spr.Image, out var img))
-                        s.Paste(img, spr.X, spr.Y, transparent0: true, into: pix);
+                        PasteStosSprite(s, img, spr.X, spr.Y, pix);
                 }
             else if (front)
                 foreach (var (_, spr) in Sprites)

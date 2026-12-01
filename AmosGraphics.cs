@@ -146,6 +146,8 @@ public sealed class ScreenDrawOperation : ICustomDrawOperation
                 factor = Math.Max(1, (int)Math.Floor(scale + 0.001f));
             }
 
+            // Where the game is in the view, for the mouse (GameMouse)
+            _graphics.PictureRect = new Rect(picture.Left - dest.Left, picture.Top - dest.Top, picture.Width, picture.Height);
             DrawPicture(canvas, gr, image, w, h, picture, scale, factor);
 
             foreach (var (from, to) in pieces)
@@ -733,6 +735,25 @@ public sealed partial class AmosGraphics
     // CRT filter: the game picture is shown as on an old picture tube screen when it is scaled up to
     // the window (SCREEN CRT, F8). The strengths are 0-1.
     public bool CrtEnabled { get; set; }
+
+    // Where the game picture was drawn last in the view's own units (inside a monitor's glass, or all
+    // of the view), so that a point over the view can be turned into the game's pixels
+    public Rect PictureRect { get; set; }
+
+    public (int X, int Y) ToGamePixels(Point p)
+    {
+        var r = PictureRect;
+        if (r.Width <= 0 || r.Height <= 0) return ((int)p.X, (int)p.Y);
+        double u = (p.X - r.X) / r.Width, v = (p.Y - r.Y) / r.Height;
+        if (CrtEnabled)
+        {
+            // The curved glass of the CRT filter, as its shader bends the picture
+            double cx = u * 2 - 1, cy = v * 2 - 1, k = Math.Clamp(CrtCurvature, 0f, 1f) * 0.12;
+            (cx, cy) = (cx * (1 + k * cy * cy), cy * (1 + k * cx * cx));
+            u = cx * 0.5 + 0.5; v = cy * 0.5 + 0.5;
+        }
+        return ((int)Math.Floor(u * Width), (int)Math.Floor(v * Height));
+    }
     public float CrtScanlines { get; set; } = 0.55f;
     public float CrtCurvature { get; set; } = 0.5f;
     public float CrtMask { get; set; } = 0.5f;

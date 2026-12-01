@@ -459,6 +459,8 @@ public static partial class AmosRunner
         {
             var a = _l.Eval(c);
             var b = _r.Eval(c);
+            // A$ - B$ takes every B$ out of A$, as in AMOS and STOS
+            if (a is string sa && b is string sb) return sb.Length == 0 ? sa : sa.Replace(sb, "");
             if (a is float || b is float) return (float)(Num(a) - Num(b));
             return Num(a) - Num(b);
         }

@@ -1329,6 +1329,7 @@ public static partial class AmosRunner
         var prepared = PrepareLines(lines, sourceLines);
 
         int pc = 0;
+        int stosLastLine = -1, stosLastPc = -1;
         while (pc < lines.Length) {
             token.ThrowIfCancellationRequested();
             
@@ -1343,6 +1344,16 @@ public static partial class AmosRunner
             var preparedLine = prepared[pc];
             var line = preparedLine.Text;
             var ln = preparedLine.SourceLine;
+
+            // STOS mode: a frame goes by now and then even without wait vbl, as the ST's interrupt did.
+            // STOS's lines are counted (a new line, or the same one again, as a loop on one line does)
+            if (Amos is { Stos: true })
+            {
+                if (ln != stosLastLine || pc <= stosLastPc) StosLinesSinceFrame++;
+                stosLastLine = ln;
+                stosLastPc = pc;
+                if (StosLinesSinceFrame >= StosLinesPerFrame) await AmosFrameAsync(graphics, onGraphicsChanged, token);
+            }
 
             // The debugger counts in the editor's lines (0-based), once per source line
             if (preparedLine.FirstOfSourceLine)
@@ -1462,7 +1473,9 @@ public static partial class AmosRunner
                             {
                                 var labelName = arg[11..].Trim(); // "ERROR GOTO ".Length == 11
                                 // CHANGED: targetPc -> errorTargetPc to avoid a name clash with GOTO
-                                if (labels.TryGetValue(labelName, out var errorTargetPc))
+                                // ON ERROR GOTO 0 (STOS, AMOS and other BASICs): errors stop the program again
+                                if (labelName == "0" && !labels.ContainsKey("0")) errorMode = 0;
+                                else if (labels.TryGetValue(labelName, out var errorTargetPc))
                                 {
                                     errorMode = 2; // Goto
                                     errorGotoPc = errorTargetPc;
@@ -2262,6 +2275,10 @@ public static partial class AmosRunner
                             return; // END without an argument ends the program
                         }
                         case "REM": goto next_line;
+                        case "POP":
+                            // AMOS and STOS: forget the Gosub that brought the program here, and stay
+                            if (gosubStack.Count > 0) gosubStack.Pop();
+                            break;
                         case "GOTO":
                             if (labels.TryGetValue(arg, out var targetPc) || labels.TryGetValue(ComputedLabel(arg), out targetPc))
                             {
@@ -4825,7 +4842,9 @@ public static partial class AmosRunner
             } 
             else if (t.TryConsume('-')) {
                 var right = ParseTerm(ref t, v, ln, gk, ikd, g);
-                res = Convert.ToDouble(res, CultureInfo.InvariantCulture) - Convert.ToDouble(right, CultureInfo.InvariantCulture);
+                // A$ - B$ takes every B$ out of A$, as in AMOS and STOS
+                if (res is string sa && right is string sb) res = sb.Length == 0 ? sa : sa.Replace(sb, "");
+                else res = Convert.ToDouble(res, CultureInfo.InvariantCulture) - Convert.ToDouble(right, CultureInfo.InvariantCulture);
             }
             else if (t.TryConsume('&')) {
                 var right = ParseTerm(ref t, v, ln, gk, ikd, g);
