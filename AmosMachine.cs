@@ -19,7 +19,7 @@ public sealed class AmosScreen
     public int Depth { get; private set; }            // bitplanes, 1 - 6
     public bool Hires { get; init; }
     public byte[] Pixels { get; private set; } = [];
-    public int[] Palette { get; } = new int[256];    // 0xRRGGBB
+    public int[] Palette { get; set; } = new int[256];    // 0xRRGGBB (STOS mode shares one between its screens)
 
     public int DisplayX = 128, DisplayY = 42, DisplayW, DisplayH;
     public int OffsetX, OffsetY;
@@ -33,10 +33,14 @@ public sealed class AmosScreen
     public int Pen = 2, TextPaper = 0;                // text colours
     public int CursorX, CursorY;                      // text cursor, in characters
     public int GrX, GrY;                              // graphics cursor, for Draw To
+    public bool Inverse;                              // STOS's inverse on: pen and paper swapped
+
+    // A text window (STOS's Windopen), in characters; 0 wide is the whole screen
+    public int WinX, WinY, WinW, WinH;
 
     public int Colours => 1 << Depth;
-    public int TextCols => Width / 8;
-    public int TextRows => Height / 8;
+    public int TextCols => WinW > 0 ? WinW : Width / 8;
+    public int TextRows => WinH > 0 ? WinH : Height / 8;
 
     // The palette a new screen gets in AMOS
     private static readonly int[] DefaultPalette =
@@ -248,7 +252,7 @@ public sealed class AmosScreen
         {
             if (ch == '\n') { NewLine(); continue; }
             if (CursorX >= TextCols) NewLine();
-            DrawChar(CursorX * 8, CursorY * 8, ch, Pen, TextPaper);
+            DrawChar((WinX + CursorX) * 8, (WinY + CursorY) * 8, ch, Pen, TextPaper);
             CursorX++;
         }
         if (newLine) NewLine();
@@ -261,6 +265,14 @@ public sealed class AmosScreen
         if (CursorY >= TextRows)
         {
             CursorY = TextRows - 1;
+            if (WinW > 0)
+            {
+                // Only the window scrolls
+                int x0 = WinX * 8, x1 = Math.Min(Width, (WinX + WinW) * 8), y0 = WinY * 8, y1 = Math.Min(Height, (WinY + WinH) * 8);
+                for (int y = y0; y < y1 - 8; y++) Array.Copy(Pixels, (y + 8) * Width + x0, Pixels, y * Width + x0, x1 - x0);
+                ClsArea(TextPaper, x0, Math.Max(y0, y1 - 8), x1, y1);
+                return;
+            }
             Array.Copy(Pixels, Width * 8, Pixels, 0, Width * (Height - 8));
             Array.Fill(Pixels, (byte)TextPaper, Width * (TextRows - 1) * 8, Width * (Height - (TextRows - 1) * 8));
         }
@@ -479,11 +491,13 @@ public sealed partial class AmosMachine
             return;
         }
         var baseScreen = Order.Count > 0 ? Screens[Order[0]] : null;
+        // The back screen, whose colour 0 is not see-through: the first one that shows
+        var firstShown = Order.Select(n => Screens[n]).FirstOrDefault(s => s.Visible);
         for (int li = 0; li < Order.Count; li++)
         {
             var s = Screens[Order[li]];
             var buf = new uint[w * h];
-            if (s.Visible) RenderScreen(s, li == 0, buf, w, h, baseScreen!);
+            if (s.Visible) RenderScreen(s, s == firstShown, buf, w, h, baseScreen!);
             writeLayer(li, buf, w, h);
         }
         // Layers left over from screens that were closed
@@ -513,14 +527,21 @@ public sealed partial class AmosMachine
         // The bobs of this screen are pasted over a copy of it, so they leave no trace behind
         byte[] pix = s.Pixels;
         bool hasBobs = Bobs.Values.Any(b => b.Screen == s.Number && b.Bob.On);
-        bool front = Order.Count > 0 && Order[^1] == s.Number;
+        // AMOS's hardware sprites show over the front screen; STOS's sprites over the physical one
+        bool front = Stos ? s.Number == PhysicNo : Order.Count > 0 && Order[^1] == s.Number;
         if (hasBobs || (front && Sprites.Count > 0))
         {
             pix = (byte[])s.Pixels.Clone();
             foreach (var (_, (scr, bob)) in Bobs)
                 if (scr == s.Number && bob.On && Images.TryGetValue(bob.Image, out var img))
                     s.Paste(img, bob.X, bob.Y, transparent0: true, into: pix);
-            if (front)
+            if (front && Stos)
+                foreach (var (_, spr) in Sprites)
+                {
+                    if (spr.On && Images.TryGetValue(spr.Image, out var img))
+                        s.Paste(img, spr.X, spr.Y, transparent0: true, into: pix);
+                }
+            else if (front)
                 foreach (var (_, spr) in Sprites)
                     if (spr.On && Images.TryGetValue(spr.Image, out var img))
                         PasteSprite(s, img, spr.X - 128 + s.OffsetX, spr.Y - s.DisplayY + s.OffsetY, pix);

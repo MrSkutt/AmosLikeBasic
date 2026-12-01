@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -487,15 +488,33 @@ public static partial class AmosRunner
         // are mapped back to the AMOS lines for errors and the debugger
         int[]? amosOrigin = null;
         Amos = null;
+        // STOS mode: a STOS program is made an AMOS one first, line for line (StosDialect)
+        List<string>? stosWarnings = null;
+        if (StosDialect.IsStos(programText))
+        {
+            var st = StosDialect.ToAmos(programText);
+            programText = st.Program;
+            stosWarnings = st.Warnings;
+        }
         if (AmosDialect.IsAmos(programText))
         {
             var tr = AmosDialect.Translate(programText);
             programText = string.Join("\n", tr.Lines);
             amosOrigin = tr.Origin;
-            Amos = new AmosMachine();
+            Amos = new AmosMachine { Stos = stosWarnings != null };
             AmosKeys = isKeyDown;
             GameMouse.Reset();
             EnsureAmosBuiltins();
+            if (stosWarnings != null)
+            {
+                EnsureStosBuiltins();
+                StosSounds = null;
+                foreach (var w in stosWarnings) await appendLineAsync(w);
+                token.Register(() =>
+                {
+                    if (StosSounds is { } snd) { snd.Silence(); ChiptuneSynth.PlayChipMusic(null); }
+                });
+            }
             foreach (var w in tr.Warnings) await appendLineAsync(w);
         }
 
@@ -807,6 +826,13 @@ public static partial class AmosRunner
             var rawLine = (lines[i] ?? "").Trim();
             if (string.IsNullOrWhiteSpace(rawLine)) continue;
 
+            // A line number made a label by STOS mode ("50000:"), which Restore can go to
+            if (Amos != null && Regex.IsMatch(rawLine, @"^\d+:$"))
+            {
+                amosDataLabels[rawLine.TrimEnd(':')] = dataAreas[AmosData].Count;
+                continue;
+            }
+
             // remove comments + any line number
             var scan = StripLeadingLineNumber(StripComments(rawLine)).Trim();
             if (string.IsNullOrWhiteSpace(scan)) continue;
@@ -840,6 +866,14 @@ public static partial class AmosRunner
 
         string? currentReadLabel = null;
         int currentReadIndex = 0;
+
+        // AMOS and STOS can jump to a line number worked out as the program runs: Gosub 50000+M*100
+        string ComputedLabel(string expr)
+        {
+            if (Amos == null || expr.Length == 0 || !Regex.IsMatch(expr, @"[-+*/(]")) return "";
+            try { return ((long)Num(EvalValue(expr, vars, 0, getInkey, isKeyDown, graphics))).ToString(System.Globalization.CultureInfo.InvariantCulture); }
+            catch (Exception) { return ""; }
+        }
 
         object NextDataValue(int ln)
         {
@@ -2070,6 +2104,7 @@ public static partial class AmosRunner
                                 currentReadLabel = AmosData;
                                 currentReadIndex = labelName.Length == 0 ? 0
                                     : amosDataLabels.TryGetValue(labelName, out var at) ? at
+                                    : amosDataLabels.TryGetValue(ComputedLabel(labelName), out at) ? at
                                     : throw new Exception($"Unknown label '{labelName}' at line {ln}");
                                 break;
                             }
@@ -2228,7 +2263,7 @@ public static partial class AmosRunner
                         }
                         case "REM": goto next_line;
                         case "GOTO":
-                            if (labels.TryGetValue(arg, out var targetPc))
+                            if (labels.TryGetValue(arg, out var targetPc) || labels.TryGetValue(ComputedLabel(arg), out targetPc))
                             {
                                 pc = targetPc;
                                 jumpHappened = true;
@@ -2238,7 +2273,7 @@ public static partial class AmosRunner
                             break;
                         case "GOSUB":
                             gosubStack.Push(pc + 1);
-                            if (labels.TryGetValue(arg, out var subPc))
+                            if (labels.TryGetValue(arg, out var subPc) || labels.TryGetValue(ComputedLabel(arg), out subPc))
                             {
                                 pc = subPc;
                                 jumpHappened = true;

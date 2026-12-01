@@ -347,12 +347,35 @@ given its own list (`Loke $DFF080` or `Cop Swap`), `RenderCopper` makes the pict
 the list's colour, bitplane pointer, modulo and window registers. `Logbase` addresses read a screen's
 colour indexes back as bitplanes.
 
-`AmosImport.ReadProgram` reads an AMOS program (Project → Import AMOS program) and adds the mode
+`AmosImport.ReadProgram` reads an AMOS or STOS program (Project → Import AMOS or STOS program) and adds the mode
 line. A tokenised `.amos` file is turned into text by `AmosTokenised` (in Core, with the token names
 in `AmosTokens.txt`, made by `Tools/make_amos_tokens.py`); its banks are saved next to it as `.abs`,
 and `AmosBanks` reads them and `.abk` files: sprites and icons become `AmosMachine.Images` and
 `Icons`, Pac.Pic. pictures are unpacked into a screen, Tracker banks are played as MOD files. `ResourceLoader.ProjectFolder` is the folder of the running project, where
 an imported program's files are looked for first.
+
+### 4.6 STOS mode
+
+A program whose first line starts with `' STOS mode` (`StosDialect.Marker`) is a STOS BASIC program
+of the Atari ST. STOS was made by AMOS's author before AMOS, so STOS mode runs on AMOS mode:
+`StosDialect.ToAmos` turns the STOS text into AMOS text line for line (the line numbers become
+labels, `100 print` → `100: print`) and `AmosDialect.Translate` does the rest. What is STOS's own
+becomes `Stos <Command>` (STOS's screens, colours, windows and sounds), carried out by
+`AmosRunner.StosMode.cs`, and functions such as `physic` and `x mouse` become `STOS_` functions.
+`GOTO`, `GOSUB` and `RESTORE` work out a line number from an expression when there is no such
+label (`ComputedLabel`).
+
+`AmosMachine` has STOS's screens in `AmosMachine.Stos.cs`: `physic`, `logic` and `back` are AMOS
+screens 0 and 1, and screen banks are hidden screens 100 + n. In STOS programs a screen is a
+number: a bank number (1 – 15) or an address from `physic`, `logic`, `back` or `start(n)`
+(`StosScreenAddress` + screen × `StosScreenStep`), and `AmosMachine.StosScreen` finds the screen.
+The screens share one palette (`StosPalette`), as the ST has one. Sprites are drawn over `physic`
+in screen coordinates. `AmosScreen.WinX`/`WinY`/`WinW`/`WinH` are a text window (`windopen`).
+
+In Core, `StosTokenised` reads `.BAS` files and `.MBK` banks (the token names in `StosTokens.txt`,
+made by `Tools/make_stos_tokens.py` from STOS's interpreter), `StPicture` reads ST screens and Degas
+and Neochrome pictures, and `StosSound` plays `bell`, `shoot`, `boom`, `play` and the chip's
+registers on a `Ym2149`, given to `ChiptuneSynth.PlayChipMusic`.
 
 ## 5. A frame: from `WAIT VBL` to the screen
 
@@ -553,6 +576,7 @@ The main groups:
 | how the screen is drawn | `ScreenDrawOperation` / `LayerDrawOperation` in `AmosGraphics.cs`, the shaders in `Shaders.cs`; read `Info.txt` first |
 | 3D objects | `Scene3D.cs` (shapes, camera, drawing) and `AmosGraphics.ThreeD.cs` (the program's objects) |
 | AMOS mode | `AmosDialect.cs` (AMOS text to our statements), `AmosRunner.AmosMode.cs` (the commands), `AmosMachine.cs` (the screens); see 4.5 |
+| STOS mode | `StosDialect.cs` (STOS text to AMOS text), `AmosRunner.StosMode.cs` (the commands), `AmosMachine.Stos.cs` (the screens); see 4.6 |
 | frame timing | `DisplayClock.cs`, `PresentFrame` / `LatchShownFrame`; measure with `AMOS_FRAMELOG` |
 | the synth's sound | `RenderDry`, `NextModulation`, `Oscillator`, `ApplyFilter` in `ChiptuneSynth.cs` |
 | a tracker effect | `ReadRow` / `TickEffects` in `ChiptuneSynth.Tracker.cs` |

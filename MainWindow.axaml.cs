@@ -1234,8 +1234,8 @@ public partial class MainWindow : Window
     private string SuggestedProjectName() =>
         _importFolder != null && _importName != null ? _importName + ".amosproj" : "project.amosproj";
 
-    // Project → Import AMOS program: an AMOS Professional program saved as text (.amo, .asc) opens
-    // in the editor in AMOS mode. Saving makes an ordinary project, best in the same folder, so that
+    // Project → Import AMOS or STOS program: an AMOS Professional program (.amos, or text: .amo, .asc)
+    // opens in the editor in AMOS mode, a STOS BASIC program (.bas, or a listing) in STOS mode. Saving makes an ordinary project, best in the same folder, so that
     // the program still finds its pictures and music.
     private async void ImportAmos_OnClick(object? sender, RoutedEventArgs e)
     {
@@ -1244,12 +1244,12 @@ public partial class MainWindow : Window
         if (sp is null) return;
         var files = await sp.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Import AMOS program",
+            Title = "Import AMOS or STOS program",
             AllowMultiple = false,
             SuggestedStartLocation = await Workspace.StartFolderAsync(sp, WorkspaceFolder.Projects),
             FileTypeFilter =
             [
-                new FilePickerFileType("AMOS program or Amiga disk") { Patterns = ["*.amos", "*.AMOS", "*.amo", "*.asc", "*.txt", "*.adf", "*.ADF"] }
+                new FilePickerFileType("AMOS or STOS program, or Amiga disk") { Patterns = ["*.amos", "*.AMOS", "*.amo", "*.asc", "*.ASC", "*.txt", "*.adf", "*.ADF", "*.bas", "*.BAS"] }
             ]
         });
         var file = files.FirstOrDefault();
@@ -1294,7 +1294,8 @@ public partial class MainWindow : Window
             _breakpoints.Clear();
             Editor.TextArea.Caret.Offset = 0;
             Editor.TextArea.Caret.BringCaretToView();
-            await AppendConsoleLineAsync($"Imported {Path.GetFileName(path)} in AMOS mode. Save it as a project in the same folder, so that it finds its files.");
+            var mode = StosDialect.IsStos(Editor.Text) ? "STOS" : "AMOS";
+            await AppendConsoleLineAsync($"Imported {Path.GetFileName(path)} in {mode} mode. Save it as a project in the same folder, so that it finds its files.");
         }
         catch (Exception ex) { await AppendConsoleLineAsync($"ERROR importing: {ex.Message}"); }
     }

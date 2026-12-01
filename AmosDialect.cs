@@ -68,6 +68,15 @@ public static class AmosDialect
         "load", "unpack", "fade", "sort", "reserve as chip work", "reserve as work", "reserve as chip data",
         "reserve as data", "erase", "poke", "doke", "loke", "amal on", "amal off", "amal freeze", "amal",
         "channel", "copper off", "copper on", "cop movel", "cop move", "cop wait", "cop swap", "cop reset",
+        // STOS mode's own (StosDialect, AmosRunner.StosMode.cs)
+        "stos mode", "stos default", "stos cls", "stos screen copy", "stos screen swap", "stos set logic",
+        "stos set physic", "stos set back", "stos reserve screen", "stos screen put", "stos banks", "stos load",
+        "stos get palette", "stos palette", "stos colour", "stos fade to", "stos fade", "stos sprite",
+        "stos put sprite", "stos set zone", "stos reset zone", "stos bell", "stos shoot", "stos boom",
+        "stos volume", "stos envel", "stos noise", "stos play", "stos home", "stos inverse", "stos cup",
+        "stos cdown", "stos cleft", "stos cright", "stos windopen", "stos window", "stos windel", "stos clw",
+        "stos title", "stos border", "stos paint", "stos polymark", "stos def scroll", "stos scroll",
+        "stos zoom", "stos reduce", "stos appear", "stos shift", "stos psg",
     ];
 
     private static readonly (string Phrase, int Kind)[] AllKeywords =

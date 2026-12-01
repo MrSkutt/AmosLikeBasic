@@ -208,6 +208,7 @@ public static partial class AmosRunner
         if (amos == null) return;
         amos.Frames++;
         amos.TickFades();
+        amos.TickShift();
         amos.Joystick = AmosKeys == null ? 0 :
             (AmosKeys("Up") ? 1 : 0) | (AmosKeys("Down") ? 2 : 0) | (AmosKeys("Left") ? 4 : 0) |
             (AmosKeys("Right") ? 8 : 0) | (AmosKeys("Space") ? 16 : 0);
@@ -256,11 +257,20 @@ public static partial class AmosRunner
 
         AmosScreen Cur()
         {
+            // In STOS mode programs draw on the logical screen
+            if (amos.Stos) return StosLogic(amos, graphics);
             if (amos.Current != null) return amos.Current;
             // A program that draws before Screen Open gets the default screen, as in AMOS
             var s = amos.Open(0, 320, 200, 16, false);
             SetResolution(amos, s, graphics);
             return s;
+        }
+
+        if (key.StartsWith("STOS", StringComparison.Ordinal))
+        {
+            await RunStosCommandAsync(amos, key, rest, parts, Val, e => EvalValue(e, vars, ln, getInkey, isKeyDown, graphics),
+                graphics, onGraphicsChanged, audioEngine, token);
+            return;
         }
 
         switch (key)

@@ -1,0 +1,360 @@
+# STOS BASIC tokens: hex token, name (Tools/make_stos_tokens.py)
+80 to
+81 step
+82 next
+83 wend
+84 until
+85 dim
+86 poke
+87 doke
+88 loke
+89 read
+8A rem
+8B return
+8C pop
+8D resume next
+8E resume
+8F on error
+90 screen copy
+91 swap
+92 plot
+93 pie
+94 draw
+95 polyline
+96 polymark
+98 goto
+99 gosub
+9A then
+9B else
+9C restore
+9D for
+9E while
+9F repeat
+A1 print
+A2 if
+A3 update
+A4 sprite
+A5 freeze
+A6 off
+A7 on
+A9 locate
+AA paper
+AB pen
+AC home
+AD .b
+AE .w
+AF .l
+B0 cup
+B1 cdown
+B2 cleft
+B3 cright
+B4 cls
+B5 inc
+B6 dec
+B7 screen swap
+B9 psg
+BA scrn
+BB dreg
+BC areg
+BD point
+BE drive$
+BF dir$
+C1 abs
+C2 colour
+C3 fkey
+C4 sin
+C5 cos
+C6 drive
+C7 timer
+C8 logic
+C9 fn
+CA not
+CB rnd
+CC val
+CD asc
+CE chr$
+CF inkey$
+D0 scancode
+D1 mid$
+D2 right$
+D3 left$
+D4 length
+D5 start
+D6 len
+D7 pi
+D8 peek
+D9 deek
+DA leek
+DB zone
+DC x sprite
+DD y sprite
+DE x mouse
+DF y mouse
+E0 mouse key
+E1 physic
+E2 back
+E3 log
+E4 pof
+E5 mode
+E6 time$
+E7 date$
+E8 screen$
+E9 default
+EB xor
+EC or
+ED and
+EE <>
+EF <=
+F0 >=
+F1 =
+F2 <
+F3 >
+F4 +
+F5 -
+F6 mod
+F7 *
+F8 /
+F9 ^
+A000 listbank
+A001 llistbank
+A002 follow
+A003 frequency
+A004 cont
+A005 change
+A006 search
+A007 delete
+A008 merge
+A009 auto
+A00A new
+A00B unnew
+A00C fload
+A00D fsave
+A00E reset
+A00F system
+A010 env
+A011 renum
+A012 multi
+A013 full
+A014 grab
+A015 list
+A016 llist
+A017 hexa
+A019 accload
+A01A accnew
+A01B lower
+A01C upper
+A01D english
+A01E francais
+A070 dir/w
+A071 fade
+A072 bcopy
+A073 square
+A074 previous
+A075 transpose
+A076 shift
+A077 wait key
+A078 dir
+A079 ldir
+A07A bload
+A07B bsave
+A07C qwindow
+A07D as set
+A07E charcopy
+A07F under
+A080 menu$
+A081 menu
+A082 title
+A083 border
+A084 hardcopy
+A085 windcopy
+A086 redraw
+A087 centre
+A088 tempo
+A089 volume
+A08A envel
+A08B boom
+A08C shoot
+A08D bell
+A08E play
+A08F noise
+A090 voice
+A091 music
+A092 box
+A093 rbox
+A094 bar
+A095 rbar
+A096 appear
+A097 bclr
+A098 bset
+A099 rol
+A09A ror
+A09B curs
+A09C clw
+A09D bchg
+A09E call
+A09F trap
+A0A1 run
+A0A2 clear key
+A0A3 line input
+A0A4 input
+A0A5 clear
+A0A6 data
+A0A7 end
+A0A8 erase
+A0A9 reserve
+A0AA as datascreen
+A0AB as work
+A0AC as screen
+A0AD as data
+A0AE copy
+A0AF def
+A0B0 hide
+A0B1 show
+A0B2 change mouse
+A0B3 limit mouse
+A0B4 move x
+A0B5 move y
+A0B6 fix
+A0B7 bgrab
+A0B9 fill
+A0BA key list
+A0BB key speed
+A0BC move
+A0BD anim
+A0BE unfreeze
+A0BF set zone
+A0C0 reset zone
+A0C1 limit sprite
+A0C2 priority
+A0C3 reduce
+A0C4 put sprite
+A0C5 get sprite
+A0C6 load
+A0C7 save
+A0C8 palette
+A0C9 synchro
+A0CA error
+A0CB break
+A0CC let
+A0CD key
+A0CE open in
+A0CF open out
+A0D0 open
+A0D1 close
+A0D2 field
+A0D3 as
+A0D4 put key
+A0D5 get palette
+A0D6 kill
+A0D7 rename
+A0D8 rm dir
+A0D9 mk dir
+A0DA stop
+A0DB wait vbl
+A0DC sort
+A0DD get
+A0DE flash
+A0DF using
+A0E0 lprint
+A0E1 auto back
+A0E2 set line
+A0E3 gr writing
+A0E4 set mark
+A0E5 set paint
+A0E7 set pattern
+A0E8 clip
+A0E9 arc
+A0EA polygon
+A0EB circle
+A0EC earc
+A0ED epie
+A0EE ellipse
+A0EF writing
+A0F0 paint
+A0F1 ink
+A0F2 wait
+A0F3 click
+A0F4 put
+A0F5 zoom
+A0F6 set curs
+A0F7 scroll down
+A0F8 scroll up
+A0F9 scroll
+A0FA inverse
+A0FB shade
+A0FC windopen
+A0FD window
+A0FE windmove
+A0FF windel
+B880 hsin
+B881 hcos
+B882 htan
+B883 asin
+B884 acos
+B885 atan
+B886 upper$
+B887 lower$
+B888 current
+B889 match
+B88A errn
+B88B errl
+B88C varptr
+B88D input$
+B88E flip$
+B88F free
+B890 str$
+B891 hex$
+B892 bin$
+B893 string$
+B894 space$
+B895 instr
+B896 max
+B897 min
+B898 lof
+B899 eof
+B89A dir first$
+B89B dir next$
+B89C btst
+B89D collide
+B89E accnb
+B89F language
+B8A1 hunt
+B8A2 true
+B8A3 false
+B8A4 xcurs
+B8A5 ycurs
+B8A6 jup
+B8A7 jleft
+B8A8 jright
+B8A9 jdown
+B8AA fire
+B8AB joy
+B8AC movon
+B8AD icon$
+B8AE tab
+B8AF exp
+B8B0 charlen
+B8B1 mnbar
+B8B2 mnselect
+B8B3 windon
+B8B4 xtext
+B8B5 ytext
+B8B6 xgraphic
+B8B7 ygraphic
+B8B9 sqr
+B8BA divx
+B8BB divy
+B8BC ln
+B8BD tan
+B8BE drvmap
+B8BF file select$
+B8C0 dfree
+B8C1 sgn
+B8C2 port
+B8C3 pvoice
+B8C4 int
+B8C5 detect
+B8C6 deg
+B8C7 rad
+A80080 unpack
+A80081 pack

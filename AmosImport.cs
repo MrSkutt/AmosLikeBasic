@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace AmosLikeBasic;
 
 // Reading an AMOS Professional program for AMOS mode: AMOS's own tokenised files (.amos, read by
 // AmosTokenised), or the text that "Save Ascii" makes (.asc; many collections have .amo text files).
+// STOS BASIC programs for STOS mode come the same way: STOS's .BAS files (StosTokenised) or text.
 public static class AmosImport
 {
     public static string ReadProgram(string path) => ReadProgram(path, out _);
@@ -69,8 +71,25 @@ public static class AmosImport
                 notes.Add("Commands of extensions that are not known: " + string.Join(", ", p.Unknown));
             return head + p.Text.TrimEnd('\n', ' ');
         }
+        if (StosTokenised.IsProgram(bytes))
+        {
+            // STOS's own format; its banks stay in the .BAS file, which the program reads them from
+            var stos = StosDialect.Marker + ": this program follows STOS BASIC's rules\n";
+            var banks = StosTokenised.ProgramBanks(bytes);
+            if (banks.Count > 0)
+            {
+                stos += $"' STOS banks: {Path.GetFileName(path)}\n";
+                notes.Add($"The program's banks ({string.Join(", ", banks.Select(b => $"{b.Number}: {b.Kind}"))}) are read from {Path.GetFileName(path)} when it runs.");
+            }
+            return stos + StosTokenised.Decode(bytes, notes).TrimEnd('\n', ' ');
+        }
         // The Amiga's characters are ISO 8859-1, and its lines end with a line feed (sometimes CR)
-        var text = Encoding.Latin1.GetString(bytes).Replace("\r\n", "\n").Replace('\r', '\n').TrimEnd('\n', '\0', ' ');
-        return AmosDialect.IsAmos(text) ? text : AmosDialect.Marker + ": this program follows AMOS Professional's rules\n" + text;
+        var text = Encoding.Latin1.GetString(bytes).Replace("\r\n", "\n").Replace('\r', '\n').TrimEnd('\n', '\0', ' ', '\u001a');
+        if (AmosDialect.IsAmos(text) || StosDialect.IsStos(text)) return text;
+        // A STOS listing has a number in front of every line
+        var first = text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? "";
+        if (System.Text.RegularExpressions.Regex.IsMatch(first, @"^\d+\s"))
+            return StosDialect.Marker + ": this program follows STOS BASIC's rules\n" + text;
+        return AmosDialect.Marker + ": this program follows AMOS Professional's rules\n" + text;
     }
 }
