@@ -242,15 +242,22 @@ public static class StPicture
         _ => (320, 200, 4),
     };
 
-    // ST colour $RGB, three bits each, as 0xRRGGBB
+    // ST colour $RGB as 0xRRGGBB. Each nibble is a level of 16, as on the STE: the three high bits
+    // are the ST's eight steps and the fourth (bit 3) the STE's half step, so the ST's 7 is 14 of 15
+    // (238, as Hatari shows $777: a light grey, not white)
     public static int Rgb(int st) =>
         Level(st >> 8) << 16 | Level(st >> 4) << 8 | Level(st);
 
-    private static int Level(int v) => (v & 7) * 255 / 7;
+    private static int Level(int v) => ((v & 7) << 1 | (v >> 3) & 1) * 17;
 
-    // 0xRRGGBB as an ST colour
-    public static int ToSt(int rgb) =>
-        ((rgb >> 16 & 255) * 7 + 127) / 255 << 8 | ((rgb >> 8 & 255) * 7 + 127) / 255 << 4 | ((rgb & 255) * 7 + 127) / 255;
+    // 0xRRGGBB as an ST colour (STE half steps included)
+    public static int ToSt(int rgb) => Nibble(rgb >> 16 & 255) << 8 | Nibble(rgb >> 8 & 255) << 4 | Nibble(rgb & 255);
+
+    private static int Nibble(int level)
+    {
+        int n = (level + 8) / 17;   // 0 – 15
+        return n >> 1 | (n & 1) << 3;
+    }
 
     public static byte[] Pixels(byte[] screen, int offset, int resolution)
     {

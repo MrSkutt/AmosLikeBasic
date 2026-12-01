@@ -14,15 +14,19 @@ public sealed partial class AmosMachine
     public int StosResolution;              // 0 low (320 x 200, 16 colours), 1 medium (640 x 200, 4), 2 high (640 x 400, 2)
     public int PhysicNo, LogicNo, BackNo = 1;
     public int[] StosPalette = new int[256];
-    public int ShiftSpeed, ShiftCount;      // shift: colours 1 – 15 go round, one step every ShiftSpeed frames
+    // shift speed, first: the colours from first (1 when it is not given) to 15 go round, one step
+    // every speed frames; the colours below first stay as they are
+    public int ShiftSpeed, ShiftCount, ShiftFirst = 1;
 
     public void TickShift()
     {
         if (!Stos || ShiftSpeed <= 0 || ++ShiftCount < ShiftSpeed) return;
         ShiftCount = 0;
+        int first = Math.Clamp(ShiftFirst, 0, 15);
+        if (first >= 15) return;
         int last = StosPalette[15];
-        Array.Copy(StosPalette, 1, StosPalette, 2, 14);
-        StosPalette[1] = last;
+        Array.Copy(StosPalette, first, StosPalette, first + 1, 15 - first);
+        StosPalette[first] = last;
     }
 
     // Zones (set zone), scroll areas (def scroll) and text windows (windopen), by number
@@ -40,11 +44,12 @@ public sealed partial class AmosMachine
     public const int ScreenBankBase = 100;
     public const long StosScreenAddress = 0x100000, StosScreenStep = 0x10000;
 
-    // The palette STOS starts with in low resolution (from the STOS compiler's runtime)
+    // The palette STOS starts with in low resolution (from the STOS compiler's runtime, checked in
+    // Hatari with STOS 5.5)
     public static readonly int[] StosDefaultPalette =
     [
         0x000, 0x777, 0x070, 0x000, 0x770, 0x420, 0x430, 0x450,
-        0x555, 0x333, 0x733, 0x373, 0x773, 0x337, 0x737, 0x337,
+        0x555, 0x333, 0x733, 0x373, 0x773, 0x337, 0x737, 0x377,
     ];
 
     // A screen given as STOS gives it: an address (physic, logic, back, start of a screen bank) or a bank number

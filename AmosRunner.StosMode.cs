@@ -677,6 +677,7 @@ public static partial class AmosRunner
             }
             case "STOSSHIFT":
                 amos.ShiftSpeed = Math.Max(0, I(0));
+                amos.ShiftFirst = N(1) ?? 1;
                 amos.ShiftCount = 0;
                 break;
 

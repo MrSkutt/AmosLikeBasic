@@ -61,7 +61,7 @@ public class StosModeTests
         Assert.Equal(2, physic.Point(100, 100));
         Assert.Equal(0, physic.Point(210, 110));
         Assert.Equal(0, amos.Screens[amos.BackNo].Point(20, 20));
-        Assert.Equal(0xFF0000, amos.StosPalette[1]);   // $700 is full red: the ST has 8 steps
+        Assert.Equal(0xEE0000, amos.StosPalette[1]);   // $700: the ST's 7 is 14 of 15 steps, as Hatari shows it
         Assert.Equal(320, physic.Width);
         Assert.Equal(200, physic.Height);
     }
@@ -101,8 +101,8 @@ public class StosModeTests
         var amos = AmosRunner.Amos!;
         Assert.Equal(1, amos.Screens[amos.PhysicNo].Point(0, 0));
         Assert.Equal(0, amos.Screens[amos.PhysicNo].Point(1, 0));
-        Assert.Equal(0xFFFFFF, amos.StosPalette[0]);
-        Assert.Equal(0x00FF00, amos.StosPalette[1]);
+        Assert.Equal(0xEEEEEE, amos.StosPalette[0]);
+        Assert.Equal(0x00EE00, amos.StosPalette[1]);
     }
 
     [AvaloniaFact]
@@ -246,7 +246,7 @@ public class StosModeTests
         Assert.Equal(8, sprites[0].Pixels[16]);
         Assert.Equal(1, sprites[0].Mask[0]);
         Assert.Equal(0, sprites[0].Mask[1]);
-        Assert.Equal(0xFF0000, palette[1]);
+        Assert.Equal(0xEE0000, palette[1]);
     }
 
     [Fact]
@@ -274,7 +274,7 @@ public class StosModeTests
         Assert.Equal(2, screen[at + 160]);    // line 4
         Assert.Equal(3, screen[at + 1]);      // the odd byte
         Assert.Equal(5, screen[at + 2]);      // plane 1
-        Assert.Equal(0x00FFFF, p!.Palette[3]);
+        Assert.Equal(0x00EEEE, p!.Palette[3]);
     }
 
     [Fact]
@@ -505,5 +505,31 @@ public class StosModeTests
         bool Has(int token) => Enumerable.Range(0, src.Length / 2).Any(i => (src[2 * i] << 8 | src[2 * i + 1]) == token);
         Assert.True(Has(0x1044));
         Assert.True(Has(0x0E3C));
+    }
+
+    [Fact]
+    public void ST_colours_are_shown_as_Hatari_shows_them()
+    {
+        // Measured in Hatari: each of the ST's 8 steps is 34 of 255
+        Assert.Equal(0xEEEEEE, StPicture.Rgb(0x777));
+        Assert.Equal(0x884400, StPicture.Rgb(0x420));
+        Assert.Equal(0x666666, StPicture.Rgb(0x333));
+        Assert.Equal(0xFFFFFF, StPicture.Rgb(0xFFF));      // the STE's brightest
+        Assert.Equal(0x777, StPicture.ToSt(StPicture.Rgb(0x777)));
+        Assert.Equal(0xFFF, StPicture.ToSt(0xFFFFFF));
+        Assert.Equal(0x377, StPicture.ToSt(StPicture.Rgb(AmosMachine.StosDefaultPalette[15])));
+    }
+
+    [AvaloniaFact]
+    public void Shift_turns_only_the_colours_from_the_first_one_given()
+    {
+        // Zoltar: shift 4,13 makes the stars (colours 13 - 15) twinkle and leaves the rest
+        var (r, _) = Stos("10 palette $0,$111,$222,$333,$444,$555,$666,$777,$1,$2,$3,$4,$5,$6,$7,$70\n20 shift 1,13\n30 wait 3", 1);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        var p = AmosRunner.Amos!.StosPalette;
+        Assert.Equal(StPicture.Rgb(0x111), p[1]);         // stays
+        Assert.Equal(StPicture.Rgb(0x5), p[12]);          // stays
+        var turned = new[] { p[13], p[14], p[15] }.Select(StPicture.ToSt).OrderBy(x => x).ToArray();
+        Assert.Equal(new[] { 0x6, 0x7, 0x70 }, turned);   // the same three colours, gone round
     }
 }
