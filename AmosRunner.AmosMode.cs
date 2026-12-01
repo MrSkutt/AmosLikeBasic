@@ -168,7 +168,7 @@ public static partial class AmosRunner
 
     private static string? FindIgnoringCase(string dir, string relative)
     {
-        var exact = Path.Combine(dir, relative);
+        var exact = Path.Combine(dir, relative.Replace('/', Path.DirectorySeparatorChar));
         if (File.Exists(exact)) return exact;
         string current = dir;
         var parts = relative.Split('/', StringSplitOptions.RemoveEmptyEntries);
