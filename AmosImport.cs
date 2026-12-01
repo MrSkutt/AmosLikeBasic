@@ -49,6 +49,35 @@ public static class AmosImport
         return list;
     }
 
+    // The program written back in AMOS's or STOS's own format (.AMOS or .BAS), with its banks, so that
+    // AMOS on an Amiga or STOS on an ST (or an emulator) can load it. folder: where the bank file
+    // named in the program is looked for (the project's folder)
+    public static (byte[] Data, string Extension, List<string> Notes) Export(string text, string? folder)
+    {
+        var notes = new List<string>();
+        byte[]? BankFile(string marker)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(text, @"^'\s*" + marker + @" banks:\s*(.+?)\s*$",
+                System.Text.RegularExpressions.RegexOptions.Multiline | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (!m.Success) return null;
+            var name = m.Groups[1].Value;
+            var path = folder == null ? null : Directory.EnumerateFiles(folder)
+                .FirstOrDefault(f => string.Equals(Path.GetFileName(f), name, StringComparison.OrdinalIgnoreCase));
+            if (path == null) { notes.Add($"The banks file {name} was not found next to the project, so the program is written without its banks."); return null; }
+            notes.Add($"The banks were taken from {name}.");
+            return File.ReadAllBytes(path);
+        }
+        if (StosDialect.IsStos(text))
+        {
+            int comments = text.Split('\n').Skip(1).Count(l => l.TrimStart().StartsWith('\'') && !l.Contains("STOS banks:"));
+            if (comments > 0) notes.Add($"{comments} comment line(s) without a line number were left out: STOS needs a number on every line.");
+            return (StosEncoder.Encode(text, BankFile("STOS")), ".BAS", notes);
+        }
+        if (AmosDialect.IsAmos(text))
+            return (AmosEncoder.Encode(text, BankFile("AMOS")), ".AMOS", notes);
+        throw new InvalidOperationException("Only a program in AMOS mode or STOS mode can be written as an AMOS or STOS file (its first line chooses the mode).");
+    }
+
     // notes: what the user should know, such as where the banks were saved
     public static string ReadProgram(string path, out List<string> notes)
     {

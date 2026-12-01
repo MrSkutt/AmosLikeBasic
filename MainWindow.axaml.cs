@@ -101,6 +101,7 @@ public partial class MainWindow : Window
 
         // Check for text changed
         Editor.TextChanged += (s, e) => {
+            UpdateModeBadge();
             if (!_isDirty)
             {
                 
@@ -1129,6 +1130,24 @@ public partial class MainWindow : Window
         //if (_screenWindow?.Console != null) _screenWindow.Console.Text = "";
     }
 
+    // The mode the program runs in, from its first line
+    private string _shownMode = "";
+
+    private void UpdateModeBadge()
+    {
+        // Only the top matters, so long programs are not split up at every key
+        var text = Editor.Document is { } doc ? doc.GetText(0, Math.Min(doc.TextLength, 2000)) : "";
+        string mode = StosDialect.IsStos(text) ? "STOS" : AmosDialect.IsAmos(text) ? "AMOS" : "";
+        if (mode == _shownMode && ModeText.Text != null) return;
+        _shownMode = mode;
+        (ModeText.Text, ModeBadge.Background) = mode switch
+        {
+            "STOS" => ("STOS MODE", new SolidColorBrush(Color.FromRgb(0x1E, 0x5A, 0xA8))),
+            "AMOS" => ("AMOS MODE", new SolidColorBrush(Color.FromRgb(0xB0, 0x30, 0x30))),
+            _ => ("AMOS LIKE BASIC", new SolidColorBrush(Color.FromRgb(0x33, 0x33, 0x33))),
+        };
+    }
+
     private void UpdateTitleBar()
     {
         string name = _currentProjectFile?.Name ?? "Untitled";
@@ -1237,6 +1256,34 @@ public partial class MainWindow : Window
     // Project → Import AMOS or STOS program: an AMOS Professional program (.amos, or text: .amo, .asc)
     // opens in the editor in AMOS mode, a STOS BASIC program (.bas, or a listing) in STOS mode. Saving makes an ordinary project, best in the same folder, so that
     // the program still finds its pictures and music.
+    // Project → Export as AMOS or STOS file: a program in AMOS mode becomes an .AMOS file and one in
+    // STOS mode a .BAS file, with their banks, for AMOS on an Amiga or STOS on an ST
+    private async void ExportAmos_OnClick(object? sender, RoutedEventArgs e)
+    {
+        var sp = StorageProvider;
+        if (sp is null) return;
+        var text = Editor.Text ?? "";
+        var folder = _currentProjectFile?.Path.LocalPath is { Length: > 0 } pp ? Path.GetDirectoryName(pp) : _importFolder;
+        try
+        {
+            var (data, ext, notes) = AmosImport.Export(text, folder);
+            string kind = ext == ".BAS" ? "STOS" : "AMOS";
+            var baseName = _importName ?? Path.GetFileNameWithoutExtension(_currentProjectFile?.Name ?? "program");
+            var path = await SaveDialog.AskPathAsync(sp, new FilePickerSaveOptions
+            {
+                Title = $"Export as {kind} file",
+                SuggestedFileName = baseName.ToUpperInvariant() + ext,
+                SuggestedStartLocation = folder != null ? await sp.TryGetFolderFromPathAsync(folder) : await SaveStartFolderAsync(sp),
+                FileTypeChoices = [new FilePickerFileType($"{kind} program") { Patterns = ["*" + ext, "*" + ext.ToLowerInvariant()] }]
+            });
+            if (path == null) return;
+            await File.WriteAllBytesAsync(path, data);
+            foreach (var note in notes) await AppendConsoleLineAsync(note);
+            await AppendConsoleLineAsync($"Wrote {Path.GetFileName(path)} ({data.Length} bytes), a {kind} program that {kind} can load.");
+        }
+        catch (Exception ex) { await AppendConsoleLineAsync($"ERROR exporting: {ex.Message}"); }
+    }
+
     private async void ImportAmos_OnClick(object? sender, RoutedEventArgs e)
     {
         if (!await CheckUnsavedChangesAsync()) return;

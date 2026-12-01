@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace AmosLikeBasic;
@@ -130,8 +131,9 @@ public static class StosTokenised
                 {
                     int z = Array.IndexOf(d, (byte)0, i, end - i);
                     var text = Encoding.Latin1.GetString(d, i, (z < 0 ? end : z) - i);
-                    bool first = parts.Count == 0 || string.Concat(parts).Trim().Length == 0;
-                    return (first ? "" : Tidy(string.Concat(parts)) + " : ") + "rem" + text;
+                    // After a statement, with or without a : before it in the file: "a = 1 : rem"
+                    var before = Tidy(string.Concat(parts)).TrimEnd(':').TrimEnd();
+                    return (before.Length == 0 ? "" : before + " : ") + "rem" + text;
                 }
                 case 0xA0:
                 case 0xB8:
@@ -358,5 +360,207 @@ public static class StPicture
                 }
         }
         return screen;
+    }
+}
+
+// A STOS BASIC program written back as STOS saves it (.BAS), so that STOS on an ST, or an
+// emulator, can load it: the reverse of StosTokenised.Decode. Variables and jumps keep their
+// address caches empty, as STOS fills them in when it runs the program.
+public static class StosEncoder
+{
+    private static List<(string Name, int Code)>? _keywords;
+
+    // The names, longest first, so that "screen copy" is found before "screen"
+    private static List<(string Name, int Code)> Keywords()
+    {
+        if (_keywords != null) return _keywords;
+        var list = new List<(string, int)>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using var s = typeof(StosTokenised).Assembly.GetManifestResourceStream("StosTokens.txt")
+                      ?? throw new InvalidOperationException("StosTokens.txt is missing");
+        using var r = new StreamReader(s);
+        while (r.ReadLine() is { } line)
+        {
+            if (line.Length == 0 || line[0] == '#') continue;
+            int sp = line.IndexOf(' ');
+            var name = line[(sp + 1)..].Trim();
+            if (name.Length == 0 || !seen.Add(name)) continue;
+            list.Add((name, int.Parse(line[..sp], NumberStyles.HexNumber)));
+        }
+        list.Sort((a, b) => b.Item1.Length.CompareTo(a.Item1.Length));
+        return _keywords = list;
+    }
+
+    private static bool IsIdent(char c) => char.IsLetterOrDigit(c) || c == '_';
+
+    // The program's lines (each "number statements"); lines starting with ' are left out
+    public static byte[] EncodeLines(string text)
+    {
+        var body = new List<byte>();
+        int n = 0;
+        foreach (var raw in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+        {
+            n++;
+            var line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith('\'')) continue;
+            var m = System.Text.RegularExpressions.Regex.Match(line, @"^(\d+)\s*(.*)$");
+            if (!m.Success) throw new InvalidDataException($"Line {n} has no line number, which STOS needs: {line}");
+            int number = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+            if (number > 65535) throw new InvalidDataException($"Line {n}: STOS's line numbers go up to 65535");
+            var tokens = EncodeLine(m.Groups[2].Value, n);
+            int len = 4 + tokens.Count + 1;
+            if ((len & 1) != 0) len++;
+            body.Add((byte)(len >> 8)); body.Add((byte)len);
+            body.Add((byte)(number >> 8)); body.Add((byte)number);
+            body.AddRange(tokens);
+            body.Add(0);
+            if (((tokens.Count + 1) & 1) != 0) body.Add(0);
+        }
+        body.Add(0); body.Add(0);
+        return body.ToArray();
+    }
+
+    private static List<byte> EncodeLine(string s, int lineNo)
+    {
+        var o = new List<byte>();
+        void Align() { if ((o.Count & 1) != 0) o.Add(0); }
+        void Long(long v) { o.Add((byte)(v >> 24)); o.Add((byte)(v >> 16)); o.Add((byte)(v >> 8)); o.Add((byte)v); }
+        bool statementStart = true;
+        int i = 0;
+        while (i < s.Length)
+        {
+            char c = s[i];
+            if (c == ' ' || c == '\t') { i++; continue; }
+            if (c == '"')
+            {
+                int j = s.IndexOf('"', i + 1);
+                if (j < 0) j = s.Length;
+                var str = Encoding.Latin1.GetBytes(s[(i + 1)..j]);
+                o.Add(0xFC); Align(); o.Add(0); o.Add(0); o.Add((byte)(str.Length >> 8)); o.Add((byte)str.Length);
+                o.AddRange(str);
+                i = Math.Min(s.Length, j + 1);
+                statementStart = false;
+                continue;
+            }
+            if (c == '$' && i + 1 < s.Length && Uri.IsHexDigit(s[i + 1]))
+            {
+                int j = i + 1;
+                while (j < s.Length && Uri.IsHexDigit(s[j])) j++;
+                o.Add(0xFD); Align(); Long(long.Parse(s[(i + 1)..j], NumberStyles.HexNumber));
+                i = j; statementStart = false; continue;
+            }
+            if (c == '%' && i + 1 < s.Length && s[i + 1] is '0' or '1')
+            {
+                int j = i + 1;
+                while (j < s.Length && s[j] is '0' or '1') j++;
+                o.Add(0xFB); Align(); Long(Convert.ToInt64(s[(i + 1)..j], 2));
+                i = j; statementStart = false; continue;
+            }
+            if (char.IsDigit(c) || c == '.' && i + 1 < s.Length && char.IsDigit(s[i + 1]))
+            {
+                int j = i;
+                while (j < s.Length && (char.IsDigit(s[j]) || s[j] == '.')) j++;
+                if (j + 1 < s.Length && s[j] is 'e' or 'E' && (char.IsDigit(s[j + 1]) || s[j + 1] is '-' or '+'))
+                {
+                    j += 2;
+                    while (j < s.Length && char.IsDigit(s[j])) j++;
+                }
+                var num = s[i..j];
+                if (num.Contains('.') || num.Contains('e') || num.Contains('E'))
+                {
+                    long bits = BitConverter.DoubleToInt64Bits(double.Parse(num, CultureInfo.InvariantCulture));
+                    o.Add(0xFF); Align(); Long(bits >> 32); Long(bits);
+                }
+                else { o.Add(0xFE); Align(); Long(long.Parse(num, CultureInfo.InvariantCulture)); }
+                i = j; statementStart = false; continue;
+            }
+            // An extension's command or function that is not known: written back as it came
+            var ext = System.Text.RegularExpressions.Regex.Match(s[i..], @"^Extension_([A-Z])_([0-9A-F]{2})\b");
+            if (ext.Success)
+            {
+                o.Add((byte)(statementStart ? 0xA8 : 0xC0));
+                o.Add((byte)(ext.Groups[1].Value[0] - 'A'));
+                o.Add(byte.Parse(ext.Groups[2].Value, NumberStyles.HexNumber));
+                i += ext.Length; statementStart = false; continue;
+            }
+            // rem at the start of a statement takes the rest of the line, even with no space after it
+            if (statementStart && string.Compare(s, i, "rem", 0, 3, StringComparison.OrdinalIgnoreCase) == 0)
+            {
+                // "a = 1 : rem": STOS keeps the rem after the statement without the colon
+                if (o.Count > 0 && o[^1] == ':') o.RemoveAt(o.Count - 1);
+                o.Add(0x8A);
+                o.AddRange(Encoding.Latin1.GetBytes(s[(i + 3)..]));
+                return o;
+            }
+            if (c == '\'' && statementStart)
+            {
+                if (o.Count > 0 && o[^1] == ':') o.RemoveAt(o.Count - 1);
+                o.Add(0x8A);
+                o.AddRange(Encoding.Latin1.GetBytes(s[(i + 1)..]));
+                return o;
+            }
+            // A keyword or an operator, the longest that fits
+            bool found = false;
+            foreach (var (name, code) in Keywords())
+            {
+                if (i + name.Length > s.Length || string.Compare(s, i, name, 0, name.Length, StringComparison.OrdinalIgnoreCase) != 0) continue;
+                if (IsIdent(name[^1]) && i + name.Length < s.Length && (IsIdent(s[i + name.Length]) || s[i + name.Length] is '$' or '#')) continue;
+                if (IsIdent(name[0]) && i > 0 && IsIdent(s[i - 1])) continue;
+                if (code > 0xFFFF) { o.Add((byte)(code >> 16)); o.Add((byte)(code >> 8)); o.Add((byte)code); }
+                else if (code > 0xFF) { o.Add((byte)(code >> 8)); o.Add((byte)code); }
+                else o.Add((byte)code);
+                i += name.Length;
+                if (code == 0x8A)
+                {
+                    // rem and ': the rest of the line as it is
+                    o.AddRange(Encoding.Latin1.GetBytes(s[i..]));
+                    return o;
+                }
+                if (code is 0x98 or 0x99 or 0x9A or 0x9B or 0x9C or 0x9D or 0x9E or 0x9F) { Align(); Long(0); }
+                statementStart = code is 0x9A or 0x9B;
+                found = true;
+                break;
+            }
+            if (found) continue;
+            if (char.IsLetter(c) || c == '_')
+            {
+                int j = i;
+                while (j < s.Length && IsIdent(s[j])) j++;
+                if (j < s.Length && s[j] is '$' or '#') j++;
+                var name = Encoding.Latin1.GetBytes(s[i..j].ToUpperInvariant());
+                if (name.Length > 31) throw new InvalidDataException($"Line {lineNo}: the name {s[i..j]} is too long for STOS");
+                int k = j;
+                while (k < s.Length && s[k] == ' ') k++;
+                int flags = name[^1] == '$' ? 0x80 : name[^1] == '#' ? 0x40 : 0;
+                if (k < s.Length && s[k] == '(') flags |= 0x20;
+                o.Add(0xFA); Align(); o.Add((byte)(flags | name.Length)); o.Add(0); o.Add(0); o.Add(0);
+                o.AddRange(name);
+                i = j; statementStart = false; continue;
+            }
+            o.Add((byte)c);
+            statementStart = c == ':';
+            i++;
+        }
+        return o;
+    }
+
+    // The whole .BAS file: the lines, and the banks of the .BAS file the program came from
+    public static byte[] Encode(string text, byte[]? banksFrom = null)
+    {
+        var lines = EncodeLines(text);
+        var banks = banksFrom != null && StosTokenised.IsProgram(banksFrom) ? StosTokenised.ProgramBanks(banksFrom) : new List<StosBank>();
+        var file = new List<byte>(Encoding.ASCII.GetBytes(StosTokenised.ProgramMagic));
+        int bankBytes = banks.Sum(b => b.Data.Length);
+        void Long(long v) { file.Add((byte)(v >> 24)); file.Add((byte)(v >> 16)); file.Add((byte)(v >> 8)); file.Add((byte)v); }
+        Long(lines.Length + bankBytes);
+        Long(lines.Length);
+        for (int n = 1; n <= 15; n++)
+        {
+            var b = banks.FirstOrDefault(x => x.Number == n);
+            Long(b == null ? 0 : (long)b.Flags << 24 | (uint)b.Data.Length);
+        }
+        file.AddRange(lines);
+        foreach (var b in banks.OrderBy(b => b.Number)) file.AddRange(b.Data);
+        return file.ToArray();
     }
 }

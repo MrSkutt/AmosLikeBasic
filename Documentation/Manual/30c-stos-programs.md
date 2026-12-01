@@ -20,7 +20,9 @@ That line turns STOS mode on, so leave it there. A `.BAS` file often has memory 
 ' STOS banks: GAME.BAS
 ```
 
-Save the program as a project in the same folder as the `.BAS` file, so that it finds its banks and pictures.
+Save the program as a project in the same folder as the `.BAS` file, so that it finds its banks and pictures. The project keeps the program in STOS, line numbers and all, and the bar above the editor shows **STOS MODE**.
+
+To take the program back to an ST, choose **Project → Export as AMOS or STOS file...**. It is written as a `.BAS` file, as STOS saves them, with the banks of the `.BAS` file it came from. Every line needs its line number; comment lines without one are left out.
 
 You can write STOS code yourself too. Start with the line above and give every line a number:
 

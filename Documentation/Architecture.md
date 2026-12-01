@@ -383,6 +383,14 @@ disk images (`.ST`, `.MSA`, FAT12). An ST path such as `"\screens\title.neo"` is
 the top of the disk (`AmosRunner.AmosPath`); string literals keep their backslashes, as AMOS and
 STOS have no escapes in strings.
 
+`StosEncoder` (in `StosTokenised.cs`) and `AmosEncoder` write a program back as a `.BAS` or `.AMOS`
+file (Project → Export as AMOS or STOS file, `AmosImport.Export`), the reverse of the readers. The
+AMOS file is marked as not tested ("AMOS Basic v134" with a small v), so AMOS fills in the jumps of
+If, For and the like when it loads it; the encoder chooses the token for the number of parameters
+(the parameter lists are in `AmosTokens.txt`), numbers the variables and measures the procedures.
+Reading every example back after writing it gives the same text, and the same tokens as the
+originals apart from what AMOS's test fills in.
+
 `move x`, `move y` and `anim` strings become `StosMove` and `StosAnim` (`AmosMachine.Stos.cs`),
 which `AmosMachine.TickStosSprites` steps at every frame. As STOS moved sprites in an interrupt,
 programs wait for them in loops without `wait vbl`; so the interpreter's main loop presents a frame

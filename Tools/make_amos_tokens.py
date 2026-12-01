@@ -7,7 +7,7 @@ The names are read from the AMOS libraries kept as C arrays in amostools by Stua
 
     python3 Tools/make_amos_tokens.py path/to/amostools/extensions
 
-Each line of the output is: slot <tab> offset (hex) <tab> type <tab> name. Slot 0 is AMOS itself,
+Each line of the output is: slot <tab> offset (hex) <tab> type <tab> name <tab> parameters. Slot 0 is AMOS itself,
 1 Music, 2 Compact, 3 Request, 6 IOPorts. The type is the first character of the parameter list:
 I for an instruction, O/0/1/2/V for functions and values.
 """
@@ -42,11 +42,13 @@ def tokens(src, slot, start):
             name = name[1:]; last = name
         text = bytes(c & 0x7F for c in name).decode('latin-1')
         typ = chr(src[ptype])
+        params = bytes(src[ptype + 1:p - 1 - (1 if (p - 1) > ptype and src[p - 2] >= 0xFD else 0)]).split(bytes([0xFD]))[0]
+        params = ''.join(chr(c) for c in params if 32 <= c < 127)
         # Words start with a capital, as AMOS shows them; a trailing space marks an instruction
         words = text.split(' ')
         text = ' '.join(w[:1].upper() + w[1:] for w in words)
         if text.endswith(' '): text, typ = text.rstrip(' '), 'I'
-        out.append((slot, key, typ, text))
+        out.append((slot, key, typ, text, params))
     return out
 
 def main(folder):
@@ -60,8 +62,8 @@ def main(folder):
     with open(out, 'w', encoding='utf-8') as f:
         f.write('# AMOS Professional token names, made by Tools/make_amos_tokens.py from amostools\n')
         f.write('# (https://github.com/kyz/amostools, MIT licence, Copyright (c) 2018 Stuart Caie)\n')
-        for slot, key, typ, text in rows:
-            f.write(f'{slot}\t{key:04X}\t{typ}\t{text}\n')
+        for slot, key, typ, text, params in rows:
+            f.write(f'{slot}\t{key:04X}\t{typ}\t{text}\t{params}\n')
     print(len(rows), 'tokens ->', out)
 
 main(sys.argv[1])

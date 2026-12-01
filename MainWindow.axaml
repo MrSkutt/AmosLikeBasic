@@ -23,6 +23,7 @@
                 <MenuItem Header="New" Click="NewProject_OnClick"/>
                 <MenuItem Header="Open..." Click="OpenProject_OnClick"/>
                 <MenuItem Header="Import AMOS or STOS program..." Click="ImportAmos_OnClick"/>
+                <MenuItem Header="Export as AMOS or STOS file..." Click="ExportAmos_OnClick"/>
                 <MenuItem Header="Examples" Name="ExamplesMenuItem"/>
                 <MenuItem Header="Save" Click="SaveProject_OnClick"/>
                 <MenuItem Header="Save as..." Click="SaveAsProject_OnClick"/>
@@ -67,6 +68,11 @@
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" Margin="10,0">
                     <TextBlock Name="FileNameText" Text="Untitled" Foreground="Black" FontWeight="Bold" VerticalAlignment="Center"/>
                     <TextBlock Text="v1.0" Foreground="#666" VerticalAlignment="Center" FontSize="10"/>
+                    <!-- Which language the program follows: AMOS Like Basic, AMOS mode or STOS mode -->
+                    <Border Name="ModeBadge" Background="#333" CornerRadius="3" Padding="6,1" VerticalAlignment="Center"
+                            ToolTip.Tip="The first line of the program chooses the mode: ' AMOS mode or ' STOS mode">
+                        <TextBlock Name="ModeText" Text="AMOS LIKE BASIC" Foreground="White" FontSize="11" FontWeight="Bold"/>
+                    </Border>
                 </StackPanel>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="20" Margin="10,0">
                     <TextBlock Text="640x480" Foreground="Black" VerticalAlignment="Center" FontSize="12"/>

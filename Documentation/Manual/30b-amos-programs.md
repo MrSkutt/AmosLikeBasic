@@ -16,7 +16,9 @@ The program opens in the editor with this line at the top:
 ' AMOS mode: this program follows AMOS Professional's rules
 ```
 
-That line is what turns AMOS mode on, so leave it there. Run the program as usual. When you save it, it becomes an ordinary project. Save it in the same folder as the AMOS file, so that it finds its pictures and music: in AMOS mode a file name such as `"assets/ball.iff"` is looked for next to the project first.
+That line is what turns AMOS mode on, so leave it there. The bar above the editor shows **AMOS MODE** while it is there (and **STOS MODE** or **AMOS LIKE BASIC** for the other kinds of program). Run the program as usual. When you save it, it becomes an ordinary project, with the program still written in AMOS. Save it in the same folder as the AMOS file, so that it finds its pictures and music: in AMOS mode a file name such as `"assets/ball.iff"` is looked for next to the project first.
+
+To take the program back to an Amiga, choose **Project → Export as AMOS or STOS file...**. It is written as an `.AMOS` file, as AMOS Professional saves them, with the banks of its `.abs` file. AMOS tests the program when it loads it, as it does with a program it has not run yet.
 
 You can also write AMOS code yourself. Start a new program with the line above, and the rest is AMOS:
 

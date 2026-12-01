@@ -476,4 +476,34 @@ public class StosModeTests
         Assert.Equal((160, 100), g.ToGamePixels(new Avalonia.Point(40 + 320, 30 + 200)));
         Assert.Equal((0, 0), g.ToGamePixels(new Avalonia.Point(40, 30)));
     }
+
+    // ── Export: back to STOS's and AMOS's own files ──────────────────────
+    [Fact]
+    public void A_STOS_program_is_written_back_as_a_BAS_file()
+    {
+        var text = "10 print \"HI\": a = 5\n20 if a = 5 then goto 10 else b$ = \"x\" + str$ (a)\n30 screen copy back to physic : x# = 2.5\n40 a = 1 : rem hi\n";
+        var bas = StosEncoder.Encode(StosDialect.Marker + "\n' STOS banks: X.BAS\n" + text, Program([Line(10, 0x8A)], (5, 0x82, new byte[32032])));
+        Assert.True(StosTokenised.IsProgram(bas));
+        Assert.Equal(text, StosTokenised.Decode(bas));
+        Assert.Equal(5, Assert.Single(StosTokenised.ProgramBanks(bas)).Number);
+        Assert.Throws<InvalidDataException>(() => StosEncoder.EncodeLines("print 1"));   // STOS needs line numbers
+    }
+
+    [Fact]
+    public void An_AMOS_program_is_written_back_as_an_AMOS_file()
+    {
+        var typed = AmosDialect.Marker + "\nScreen Open 0,320,256,16,Lowres\nFor I=1 To 10\n  Ink I : Plot I,I\nNext I\nHELLO[3]\nProcedure HELLO[A]\n  Print A;\" \";Qsin(A,10)\nEnd Proc\n";
+        var file = AmosEncoder.Encode(typed);
+        Assert.True(AmosTokenised.IsTokenised(file));
+        Assert.StartsWith("AMOS Basic v134 ", System.Text.Encoding.ASCII.GetString(file, 0, 16));   // not tested: AMOS tests it
+        var text = AmosTokenised.Read(file).Text;
+        // As AMOS lists it, and the same again when written once more
+        Assert.Contains("Ink I : Plot I,I", text);
+        Assert.Equal(text, AmosTokenised.Read(AmosEncoder.Encode(text)).Text);
+        // Ink with one parameter is its own token ($1044), Plot with two too ($0E3C)
+        var src = file.Skip(20).ToArray();
+        bool Has(int token) => Enumerable.Range(0, src.Length / 2).Any(i => (src[2 * i] << 8 | src[2 * i + 1]) == token);
+        Assert.True(Has(0x1044));
+        Assert.True(Has(0x0E3C));
+    }
 }

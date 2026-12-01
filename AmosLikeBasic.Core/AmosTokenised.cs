@@ -17,6 +17,14 @@ public static class AmosTokenised
         d.Length >= 20 && d[0] == 'A' && d[1] == 'M' && d[2] == 'O' && d[3] == 'S' && (d[4] == ' ' || d[4] == 'P');
 
     private static Dictionary<int, (char Type, string Name)>? _tokens;
+    private static readonly Dictionary<int, string> _params = new();
+
+    // Every token: its key (slot << 16 | offset), type, name and parameter list ("0,0t0,0")
+    internal static IEnumerable<(int Key, char Type, string Name, string Params)> AllTokens()
+    {
+        foreach (var (key, (type, name)) in Tokens())
+            yield return (key, type, name, _params.TryGetValue(key, out var p) ? p : "");
+    }
 
     private static Dictionary<int, (char Type, string Name)> Tokens()
     {
@@ -31,6 +39,7 @@ public static class AmosTokenised
             var f = line.Split('\t');
             int key = int.Parse(f[0], CultureInfo.InvariantCulture) << 16 | int.Parse(f[1], NumberStyles.HexNumber);
             t[key] = (f[2].Length > 0 ? f[2][0] : 'I', f[3]);
+            _params[key] = f.Length > 4 ? f[4] : "";
         }
         foreach (var (key, type, name) in Extra) t.TryAdd(key, (type, name));
         return _tokens = t;
