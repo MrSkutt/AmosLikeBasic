@@ -145,7 +145,9 @@ public static partial class AmosRunner
     // the program's folder and from the root of the disk it came from (see AdfDisk.Extract)
     internal static string AmosPath(string file)
     {
+        // An ST path ("\\screens\\title.neo", "A:\\x.pi1") starts at the top of the disk
         var f = file.Replace('\\', '/').Trim();
+        if (file.TrimStart().StartsWith('\\')) f = f.TrimStart('/');
         int colon = f.IndexOf(':');
         bool device = colon > 1 || (colon == 1 && !OperatingSystem.IsWindows());
         if (device) f = f[(colon + 1)..].TrimStart('/');

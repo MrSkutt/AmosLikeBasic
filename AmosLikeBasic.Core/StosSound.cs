@@ -17,6 +17,7 @@ public sealed class StosSound : IChipMusic
     public StosSound(int sampleRate)
     {
         _chip = new Ym2149(Clock, sampleRate);
+        _samplesPerFrame = sampleRate / 50.0;
         Write(7, 0x3F);   // every tone and noise off
     }
 
@@ -26,10 +27,82 @@ public sealed class StosSound : IChipMusic
         _writes.Enqueue((register, value & 0xFF));
     }
 
+    // ── Music: a tune of a music bank, played fifty times a second on the same chip ──
+    private readonly object _musicLock = new();
+    private StosMusic? _music;
+    private bool _musicFrozen;
+    private readonly double _samplesPerFrame;
+    private double _frameLeft;
+    private int _musicVoices = 7;   // voice on / voice off: the voices the music may use
+
+    public void PlayMusic(StosMusic? music)
+    {
+        lock (_musicLock)
+        {
+            _music = music;
+            _musicFrozen = false;
+        }
+        if (music == null) MusicQuiet();
+    }
+
+    public void FreezeMusic(bool frozen)
+    {
+        lock (_musicLock) _musicFrozen = frozen && _music != null;
+        if (frozen) MusicQuiet();
+    }
+
+    public void MusicTempo(int tempo) { lock (_musicLock) if (_music != null) _music.Tempo = Math.Clamp(tempo, 0, 100); }
+    public void MusicTranspose(int t) { lock (_musicLock) if (_music != null) _music.Transpose = t; }
+    public void MusicVoices(int mask) { lock (_musicLock) _musicVoices = mask & 7; }
+    public bool MusicPlaying { get { lock (_musicLock) return _music is { Ended: false }; } }
+
+    private void MusicQuiet()
+    {
+        for (int c = 0; c < 3; c++) if ((_musicVoices & 1 << c) != 0) Write(8 + c, 0);
+    }
+
+    private void MusicFrame()
+    {
+        lock (_musicLock)
+        {
+            if (_music == null || _musicFrozen) return;
+            _music.Tick();
+            var r = _music.Registers;
+            int mixer = _chipMixer;
+            for (int c = 0; c < 3; c++)
+            {
+                if ((_musicVoices & 1 << c) == 0) continue;
+                _chip.WriteLive(c * 2, r[c * 2]);
+                _chip.WriteLive(c * 2 + 1, r[c * 2 + 1]);
+                _chip.WriteLive(8 + c, r[8 + c]);
+                int bits = 9 << c;
+                mixer = mixer & ~bits | r[7] & bits;
+            }
+            _chip.WriteLive(6, r[6]);
+            _chipMixer = mixer;
+            _chip.WriteLive(7, (byte)mixer);
+        }
+    }
+
+    private int _chipMixer = 0x3F;
+
     public void Render(Span<float> dest)
     {
-        while (_writes.TryDequeue(out var w)) _chip.WriteLive(w.Register, (byte)w.Value);
-        for (int i = 0; i < dest.Length; i++) dest[i] = (float)(_chip.Next() * 0.8);
+        for (int i = 0; i < dest.Length; i++)
+        {
+            if (_frameLeft <= 0)
+            {
+                while (_writes.TryDequeue(out var w))
+                {
+                    _chip.WriteLive(w.Register, (byte)w.Value);
+                    if (w.Register == 7) _chipMixer = w.Value;
+                }
+                MusicFrame();
+                _frameLeft += _samplesPerFrame;
+            }
+            _frameLeft--;
+            dest[i] = (float)(_chip.Next() * 0.8);
+        }
     }
 
     // The voices are 1 – 3, the chip's channels A – C

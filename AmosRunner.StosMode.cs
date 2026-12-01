@@ -69,6 +69,26 @@ public static partial class AmosRunner
                 return (double)bits;
             }),
             ["STOS_MOVON"] = new(1, 1, (_, _) => 0.0),
+            // A file for open in / open out: found as AMOS mode finds files, or a new one in the program's folder
+            ["STOS_PATH$"] = new(1, 1, (a, _) =>
+            {
+                var name = ValueToString(a[0]);
+                try { return AmosPath(name); }
+                catch (Exception)
+                {
+                    var f = name.Replace('\\', '/');
+                    if (f.Contains(':')) f = f[(f.IndexOf(':') + 1)..];
+                    return Path.Combine(ResourceLoader.ProjectFolder ?? ".", f.TrimStart('/'));
+                }
+            }),
+            ["STOS_BIT"] = new(1, 1, (a, _) => (double)(1L << (Round(a[0]) & 31))),
+            // A 32-bit long turned left by n bits (right when n is negative)
+            ["STOS_ROL"] = new(2, 2, (a, _) =>
+            {
+                uint v = (uint)(long)Num(a[0]);
+                int n = Round(a[1]) & 31;
+                return (double)(int)(v << n | v >> (32 - n) % 32);
+            }),
             // Text columns and rows in dots and back, in the current window
             ["STOS_XGRAPHIC"] = new(1, 1, (a, _) => (double)((Round(a[0]) + (Amos?.Current?.WinX ?? 0)) * 8)),
             ["STOS_YGRAPHIC"] = new(1, 1, (a, _) => (double)((Round(a[0]) + (Amos?.Current?.WinY ?? 0)) * 8)),
@@ -173,8 +193,23 @@ public static partial class AmosRunner
             case "Data":
                 amos.Memory[n] = (byte[])bank.Data.Clone();
                 break;
+            case "Sprites":
+            {
+                // The images of the sprites in the screen's resolution, numbered from 1
+                var (sprites, palette) = StosBanks.ReadSprites(bank.Data, amos.StosResolution);
+                for (int i = 0; i < sprites.Count; i++)
+                {
+                    var sp = sprites[i];
+                    var img = new AmosImage(sp.Width, sp.Height) { HotX = sp.HotX, HotY = sp.HotY };
+                    Array.Copy(sp.Pixels, img.Pixels, sp.Pixels.Length);
+                    amos.Images[i + 1] = img;
+                }
+                Array.Copy(palette, amos.SpritePalette, 16);
+                amos.Banks[n] = new AmosBank { Number = n, Type = bank.Kind, Data = bank.Data };
+                break;
+            }
             default:
-                // Sprites, packed pictures and music come in a later step; they are kept as they are
+                // Packed pictures and music are kept for unpack and music
                 amos.Banks[n] = new AmosBank { Number = n, Type = bank.Kind, Data = bank.Data };
                 break;
         }
@@ -323,6 +358,59 @@ public static partial class AmosRunner
                 amos.Memory[N(1) ?? 10] = data;
                 break;
             }
+            case "STOSBLOAD":
+            {
+                // bload "file", bank or address: the file as it is, for unpack or peek
+                var data = File.ReadAllBytes(AmosPath(S(0)));
+                long to = L(1);
+                amos.Loaded[to] = data;
+                if (to is >= 1 and <= 15 && !amos.Screens.ContainsKey(AmosMachine.ScreenBankBase + (int)to)) amos.Memory[(int)to] = data;
+                break;
+            }
+            case "STOSUNPACK":
+            {
+                // unpack bank or address [, screen [, x, y]]: a picture packed by the Compact extension
+                long from = L(0);
+                byte[]? packed = amos.Loaded.TryGetValue(from, out var raw) ? raw
+                    : from is >= 1 and <= 15 && amos.Banks.TryGetValue((int)from, out var pb) ? pb.Data
+                    : from is >= 1 and <= 15 && amos.Memory.TryGetValue((int)from, out var mb) ? mb : null;
+                if (packed == null) throw new Exception($"There is no packed picture at {from}");
+                var dest = count >= 2 ? (L(1) is >= 1 and <= 15 ? StosBankScreen(amos, I(1)) : amos.StosScreen(L(1))) : StosPhysic(amos)!;
+                // A picture of another resolution on the screens that show changes the resolution
+                int packedRes = packed.Length > 6 ? Math.Clamp(packed[4] << 8 | packed[5], 0, 2) : amos.StosResolution;
+                if (packedRes != amos.StosResolution && dest.Number is 0 or 1)
+                {
+                    int destNo = dest.Number;
+                    var keep = (int[])amos.StosPalette.Clone();
+                    StosSetMode(amos, packedRes, graphics);
+                    Array.Copy(keep, amos.StosPalette, 16);
+                    dest = amos.Screens[destNo];
+                }
+                var planar = StPicture.ToScreen(dest.Pixels, amos.StosResolution);
+                var p = StosBanks.UnpackInto(packed, planar) ?? throw new Exception($"{from} is not a picture packed by the Compact extension");
+                var pix = StPicture.Pixels(planar, 0, p.Resolution);
+                Array.Copy(pix, dest.Pixels, Math.Min(pix.Length, dest.Pixels.Length));
+                if (dest.Palette != amos.StosPalette) Array.Copy(p.Palette, dest.Palette, 16);
+                // Bit 1 of the picture's flags: its colours are shown at once
+                if ((p.Flags & 2) != 0) Array.Copy(p.Palette, amos.StosPalette, 16);
+                break;
+            }
+            case "STOSMUSIC":
+            {
+                // music n: tune n of the music bank (bank 3)
+                var bank = amos.Banks.TryGetValue(3, out var mb3) && mb3.Type == "Music" ? mb3
+                    : amos.Banks.Values.FirstOrDefault(b => b.Type == "Music");
+                if (bank == null) throw new Exception("There is no music bank (bank 3)");
+                int start = StosBanks.TuneStart(bank.Data, I(0, 1));
+                if (start < 0) throw new Exception($"The music bank has no tune {I(0, 1)}");
+                Sound().PlayMusic(new StosMusic(bank.Data, start));
+                break;
+            }
+            case "STOSMUSICOFF": StosSounds?.PlayMusic(null); break;
+            case "STOSMUSICFREEZE": StosSounds?.FreezeMusic(true); break;
+            case "STOSMUSICON": StosSounds?.FreezeMusic(false); break;
+            case "STOSTEMPO": StosSounds?.MusicTempo(I(0)); break;
+            case "STOSTRANSPOSE": StosSounds?.MusicTranspose(I(0)); break;
             case "STOSGETPALETTE":
             {
                 var s = amos.StosScreen(L(0));

@@ -13,8 +13,8 @@ public static class AmosImport
 {
     public static string ReadProgram(string path) => ReadProgram(path, out _);
 
-    // Ready-made Amiga programs in a folder (hunk files, such as the AMOS compiler makes): they hold
-    // no AMOS code to import
+    // Ready-made Amiga or ST programs in a folder (hunk files, such as the AMOS compiler makes, or
+    // GEMDOS programs, such as the STOS compiler makes): they hold no BASIC code to import
     public static int CountExecutables(string folder)
     {
         int n = 0;
@@ -24,14 +24,14 @@ public static class AmosImport
             {
                 using var s = File.OpenRead(f);
                 var head = new byte[4];
-                if (s.Read(head, 0, 4) == 4 && head[0] == 0 && head[1] == 0 && head[2] == 3 && head[3] == 0xF3) n++;
+                if (s.Read(head, 0, 4) == 4 && (head[0] == 0 && head[1] == 0 && head[2] == 3 && head[3] == 0xF3 || head[0] == 0x60 && head[1] == 0x1A)) n++;
             }
             catch (IOException) { }
         }
         return n;
     }
 
-    // The AMOS programs in a folder and its folders (a disk that was unpacked), the biggest first
+    // The AMOS and STOS programs in a folder and its folders (a disk that was unpacked), the biggest first
     public static List<string> FindPrograms(string folder)
     {
         var list = new List<string>();
@@ -41,7 +41,7 @@ public static class AmosImport
             {
                 using var s = File.OpenRead(f);
                 var head = new byte[20];
-                if (s.Read(head, 0, 20) == 20 && AmosTokenised.IsTokenised(head)) list.Add(f);
+                if (s.Read(head, 0, 20) == 20 && (AmosTokenised.IsTokenised(head) || StosTokenised.IsProgram(head))) list.Add(f);
             }
             catch (IOException) { }
         }

@@ -375,7 +375,13 @@ in screen coordinates. `AmosScreen.WinX`/`WinY`/`WinW`/`WinH` are a text window 
 In Core, `StosTokenised` reads `.BAS` files and `.MBK` banks (the token names in `StosTokens.txt`,
 made by `Tools/make_stos_tokens.py` from STOS's interpreter), `StPicture` reads ST screens and Degas
 and Neochrome pictures, and `StosSound` plays `bell`, `shoot`, `boom`, `play` and the chip's
-registers on a `Ym2149`, given to `ChiptuneSynth.PlayChipMusic`.
+registers on a `Ym2149`, given to `ChiptuneSynth.PlayChipMusic`. `StosBanks` reads sprite banks
+($19861987) and pictures packed by the Compact extension ($06071963, the same steps as STOS's
+unpacker), and `StosMusic` plays a tune of a music bank ($13490157) one frame at a time, as STOS's
+music player does; `StosSound` runs it on the audio thread fifty times a second. `StDisk` reads ST
+disk images (`.ST`, `.MSA`, FAT12). An ST path such as `"\screens\title.neo"` is looked for from
+the top of the disk (`AmosRunner.AmosPath`); string literals keep their backslashes, as AMOS and
+STOS have no escapes in strings.
 
 ## 5. A frame: from `WAIT VBL` to the screen
 

@@ -31,6 +31,9 @@ public sealed partial class AmosMachine
     public readonly Dictionary<int, StosWindow> Windows = new();
     public int CurrentWindow;
 
+    // Files read with bload, by the address or bank they went to (unpack reads packed pictures from there)
+    public readonly Dictionary<long, byte[]> Loaded = new();
+
     // Blocks grabbed with screen$, kept by a number that the string handed to the program carries
     public readonly List<AmosImage> Blocks = new();
 

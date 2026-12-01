@@ -76,7 +76,8 @@ public static class AmosDialect
         "stos volume", "stos envel", "stos noise", "stos play", "stos home", "stos inverse", "stos cup",
         "stos cdown", "stos cleft", "stos cright", "stos windopen", "stos window", "stos windel", "stos clw",
         "stos title", "stos border", "stos paint", "stos polymark", "stos def scroll", "stos scroll",
-        "stos zoom", "stos reduce", "stos appear", "stos shift", "stos psg",
+        "stos zoom", "stos reduce", "stos appear", "stos shift", "stos psg", "stos music off", "stos music freeze",
+        "stos music on", "stos music", "stos tempo", "stos transpose", "stos bload", "stos unpack",
     ];
 
     private static readonly (string Phrase, int Kind)[] AllKeywords =
@@ -326,6 +327,9 @@ public static class AmosDialect
             if (fm.Success) return $"AMOS FADETO {Expr(fm.Groups[1].Value, arrays)}, {Expr(fm.Groups[2].Value, arrays)}";
         }
         if (StartsWord(st, "input")) return "INPUT " + Expr(st[5..].Trim(), arrays);
+        // Files: Print #1, Close 1 (Close alone closes the editor's things and is left out)
+        if (Regex.IsMatch(lower, @"^print\s*#")) return "PRINT " + Expr(st[5..].Trim(), arrays);
+        if (Regex.IsMatch(lower, @"^close\s+\S") && !Regex.IsMatch(lower, @"^close\s+(editor|workbench)")) return "CLOSE " + Expr(st[5..].Trim(), arrays);
 
         // Add v, n [, low To high]  /  Inc v  /  Dec v
         if (StartsWord(st, "add"))
@@ -451,9 +455,10 @@ public static class AmosDialect
             char c = text[i];
             if (c == '"')
             {
+                // AMOS's and STOS's strings have no escapes: a backslash ("\\gfx\\title.neo") stays one
                 int j = text.IndexOf('"', i + 1);
                 if (j < 0) j = text.Length - 1;
-                sb.Append(text, i, j - i + 1);
+                sb.Append(text.AsSpan(i, j - i + 1).ToString().Replace("\\", "\\\\"));
                 i = j + 1;
                 continue;
             }

@@ -39,6 +39,7 @@ public static class StosDialect
         "bell", "shoot", "boom", "noise", "play", "envel", "volume", "windopen", "window", "windel", "clw",
         "title", "border", "inverse", "cup", "cdown", "cleft", "cright", "paint", "polymark", "def scroll",
         "scroll", "zoom", "reduce", "appear", "default", "mode", "load", "home", "shift", "psg",
+        "music off", "music freeze", "music on", "music", "tempo", "transpose", "bload", "unpack",
     ];
 
     // STOS commands with no meaning here: the ST's desktop, keyboard, mouse pointer and editor
@@ -57,14 +58,14 @@ public static class StosDialect
         ("move x", "sprite movement"), ("move y", "sprite movement"), ("move on", "sprite movement"),
         ("move off", "sprite movement"), ("move freeze", "sprite movement"), ("move", "sprite movement"),
         ("anim on", "sprite animation"), ("anim off", "sprite animation"), ("anim freeze", "sprite animation"),
-        ("anim", "sprite animation"), ("get sprite", "sprite banks"), ("music", "music banks"), ("tempo", "music banks"),
-        ("transpose", "music banks"), ("voice", "music banks"), ("bload", "binary files"), ("bsave", "binary files"),
+        ("anim", "sprite animation"), ("get sprite", "grabbing sprites"), ("voice", "voice on and off"),
+        ("bsave", "binary files"),
         ("save", "saving"), ("earc", "arcs"), ("arc", "arcs"), ("epie", "arcs"), ("pie", "arcs"), ("call", "machine code"),
         ("trap", "machine code"), ("copy", "memory copies"), ("fill", "memory fills"), ("bgrab", "memory copies"),
-        ("open in", "files"), ("open out", "files"), ("open", "files"), ("close", "files"), ("field", "files"),
+        ("open", "files"), ("field", "files"),
         ("kill", "files"), ("rename", "files"), ("dir", "files"), ("ldir", "files"), ("mk dir", "files"),
         ("rm dir", "files"), ("run", "running other programs"), ("pack", "packing pictures"),
-        ("lprint", "the printer"), ("unpack", "packed pictures (the Compact extension)"),
+        ("lprint", "the printer"),
     ];
 
     private static readonly Regex Words = new(@"[A-Za-z_][\w]*\$?", RegexOptions.Compiled);
@@ -171,7 +172,8 @@ public static class StosDialect
             return ConvertBody(p, ctx);
         }
         // A Then or Else whose commands were all left out still needs something to do
-        string NotEmpty(string s) => s.Trim().Length == 0 ? "STOS__ = 0" : s;
+        string NotEmpty(string s) =>
+            s.Trim().Length == 0 || s.TrimStart().StartsWith("Rem", StringComparison.Ordinal) ? "STOS__ = 0" : s;
         var line = "If " + cond + " Then " + NotEmpty(Part(thenPart));
         if (el >= 0) line += " Else " + NotEmpty(Part(elsePart));
         return line;
@@ -185,9 +187,40 @@ public static class StosDialect
         if (ext.Success) { ctx.Extension(ext.Groups[1].Value); return ""; }
 
         if (StartsWord(st, "let")) return ConvertStatement(st[3..].Trim(), ctx);
-        if (Regex.IsMatch(lower, @"^(input|print|line input)\s*#")) { ctx.Note("files"); return ""; }
+        // Files: open in #1,"f" / input #1,a,b / line input #1,a$ / print #1,x / close #1
+        var op = Regex.Match(st, @"^open\s+(in|out)\s*#?\s*(.+?)\s*,\s*(.+)$", RegexOptions.IgnoreCase);
+        if (op.Success)
+            return $"Open {Cap(op.Groups[1].Value)} {Expression(op.Groups[2].Value, ctx)}, STOS_PATH$({Expression(op.Groups[3].Value, ctx)})";
+        var ip = Regex.Match(st, @"^(?:line\s+)?input\s*#\s*([^,]+),(.+)$", RegexOptions.IgnoreCase);
+        if (ip.Success)
+        {
+            var ch = Expression(ip.Groups[1].Value, ctx);
+            return string.Join(" : ", AmosDialect.SplitTopLevel(ip.Groups[2].Value, ',').Select(v => $"Input #{ch}, {Expression(v.Trim(), ctx)}"));
+        }
+        var pp = Regex.Match(st, @"^print\s*#\s*([^,;]+)[,;](.*)$", RegexOptions.IgnoreCase);
+        if (pp.Success) return $"Print #{Expression(pp.Groups[1].Value, ctx)}, {Expression(pp.Groups[2].Value, ctx)}";
+        var cl = Regex.Match(st, @"^close\s*#?\s*(.*)$", RegexOptions.IgnoreCase);
+        if (cl.Success) return cl.Groups[1].Value.Trim().Length == 0 ? "Close__All" : "Close " + Expression(cl.Groups[1].Value, ctx);
+        var qw = Regex.Match(st, @"^qwindow\s+(.+)$", RegexOptions.IgnoreCase);
+        if (qw.Success) return "Stos Window " + Expression(qw.Groups[1].Value, ctx);
+        if (Regex.IsMatch(lower, @"^scroll\s+(on|off)$")) return "";
         if (Regex.IsMatch(lower, @"^(dreg|areg)\s*\(")) { ctx.Note("machine code"); return ""; }
         if (Regex.IsMatch(lower, @"^shift\s+off$")) return "Stos Shift 0";
+        // bset, bclr and bchg change a bit of a variable; rol and ror turn it round
+        var bm = Regex.Match(st, @"^(bset|bclr|bchg|rol|ror)(?:\.[bwl])?\s+(.+?)\s*,\s*([A-Za-z_]\w*(?:\s*\(.*\))?)$", RegexOptions.IgnoreCase);
+        if (bm.Success)
+        {
+            var n = Expression(bm.Groups[2].Value, ctx);
+            var v = Expression(bm.Groups[3].Value, ctx);
+            return bm.Groups[1].Value.ToLowerInvariant() switch
+            {
+                "bset" => $"{v} = {v} Or STOS_BIT({n})",
+                "bclr" => $"{v} = {v} And Not STOS_BIT({n})",
+                "bchg" => $"{v} = {v} Xor STOS_BIT({n})",
+                "rol" => $"{v} = STOS_ROL({v},{n})",
+                _ => $"{v} = STOS_ROL({v},-({n}))",
+            };
+        }
         var inv = Regex.Match(lower, @"^inverse\s+(on|off)$");
         if (inv.Success) return "Stos Inverse " + (inv.Groups[1].Value == "on" ? "1" : "0");
 

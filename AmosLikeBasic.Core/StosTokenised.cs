@@ -211,7 +211,7 @@ public static class StosTokenised
 // music, or memory a program keeps its own data in
 public sealed record StosBank(int Number, int Flags, byte[] Data)
 {
-    public const uint SpriteMagic = 0x19861987, PackedMagic = 0x06071963;
+    public const uint SpriteMagic = 0x19861987, PackedMagic = 0x06071963, MusicMagic = 0x13490157;
 
     public string Kind
     {
@@ -220,6 +220,7 @@ public sealed record StosBank(int Number, int Flags, byte[] Data)
             uint magic = Data.Length >= 4 ? (uint)(Data[0] << 24 | Data[1] << 16 | Data[2] << 8 | Data[3]) : 0;
             if (magic == SpriteMagic) return "Sprites";
             if (magic == PackedMagic) return "Packed picture";
+            if (magic == MusicMagic) return "Music";
             if ((Flags & 0x7F) == 2 && Data.Length >= 32032) return "Screen";
             return "Data";
         }
@@ -269,6 +270,28 @@ public static class StPicture
                 pix[y * w + x] = (byte)c;
             }
         return pix;
+    }
+
+    // Indexed dots back into screen memory, so that a packed picture can go over part of a screen
+    public static byte[] ToScreen(byte[] pixels, int resolution)
+    {
+        var (w, h, planes) = Size(resolution);
+        var screen = new byte[32000];
+        int lineBytes = w / 8 * planes;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int c = pixels.Length > y * w + x ? pixels[y * w + x] : 0;
+                if (c == 0) continue;
+                int group = y * lineBytes + (x >> 4) * planes * 2, bit = 15 - (x & 15);
+                for (int pl = 0; pl < planes; pl++)
+                    if ((c >> pl & 1) != 0)
+                    {
+                        int at = group + pl * 2 + (bit >= 8 ? 0 : 1);
+                        screen[at] |= (byte)(1 << (bit & 7));
+                    }
+            }
+        return screen;
     }
 
     public static int[] Palette(byte[] d, int offset)

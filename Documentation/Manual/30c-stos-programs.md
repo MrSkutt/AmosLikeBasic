@@ -6,6 +6,8 @@ STOS BASIC was AMOS's older brother on the Atari ST, by the same author, and man
 
 Choose **Project → Import AMOS or STOS program...** and pick the program: a `.BAS` file, as STOS saves them, or a listing as text (`.ASC`), where every line starts with its number.
 
+You can also pick an Atari ST disk image (`.ST` or `.MSA`). Its files are copied into a folder next to it, with the name of the disk, and if there are several programs on it you choose one. ST programs name their files from the top of the disk, such as `"\screens\title.neo"` or `"A:\music.mbk"`; STOS mode looks for them from the top of that folder, and capitals do not matter. A disk with only ready-made programs (made with the STOS compiler) has nothing to import, and the log says so.
+
 The program opens in the editor with this line at the top:
 
 ```text
@@ -40,7 +42,10 @@ STOS mode has AMOS mode's numbers: whole numbers unless a variable ends in `#` o
 - **The screens.** The ST shows one screen, `physic`. Programs draw on `logic`, which is `physic` unless the program draws behind the scenes. `back` is the screen behind the sprites. `logic=back`, `screen swap`, `screen copy back to physic` and `cls back` work as in STOS. A screen bank (`reserve as screen 5`) is a screen of its own, and its number can be used wherever a screen goes.
 - **Colours.** The ST has one palette of 16 colours with 8 steps each, so `$700` is full red and `$777` is white. `palette`, `colour`, `get palette (5)`, `fade` and `shift` change it.
 - **Resolutions.** `mode 0` is 320 x 200 in 16 colours, `mode 1` is 640 x 200 in 4 colours and `mode 2` is 640 x 400 in black and white.
-- **Pictures.** `load "title.pi1",back` reads Degas pictures (`.PI1` – `.PI3`, packed `.PC1` – `.PC3`) and Neochrome pictures (`.NEO`) into a screen or a screen bank. `load "x.mbk"` loads a bank. `zoom`, `reduce` and `appear` copy pictures between screens, and `screen$` grabs a block of a screen to put back later.
+- **Pictures.** `load "title.pi1",back` reads Degas pictures (`.PI1` – `.PI3`, packed `.PC1` – `.PC3`) and Neochrome pictures (`.NEO`) into a screen or a screen bank. `unpack 5,physic` unpacks a picture packed with the Compact extension, from a bank or from where `bload` put it. `zoom`, `reduce` and `appear` copy pictures between screens, and `screen$` grabs a block of a screen to put back later.
+- **Banks.** `load "sprites.mbk"` loads a bank: sprites become the images of `sprite`, `put sprite` and the like, in the screen's resolution; screens, packed pictures, music and memory banks work too. `bload "file",start(10)` puts a file in memory as it is.
+- **Music.** `music 1` plays the first tune of the music bank (bank 3) on the ST's sound chip, as STOS's own player does: its notes, envelopes and loops. `music off`, `music freeze`, `music on`, `tempo` and `transpose` work as in STOS.
+- **Files.** `open in #1,"scores.dat"`, `input #1,a,b$`, `line input #1,a$`, `print #1,x` and `close #1` read and write files.
 - **Text windows.** `windopen 1,5,5,30,10,1` opens a window with a border, `title` names it, and `print`, `locate`, `clw` and `cls` stay inside it. `window n` goes back to another window and `windel` closes one.
 - **The sound chip.** `bell`, `shoot` and `boom` play their sounds on the ST's own sound chip, the YM2149, which AMOS Like Basic copies. `play note,delay` plays a note (1 is the lowest C, 12 notes to an octave), and `volume`, `noise`, `envel` and `psg` set the chip as in STOS.
 - **Without brackets.** `jleft`, `fire`, `joy`, `x mouse` and `mouse key` need no brackets, as in STOS. `zone`, `set zone` and `collide` tell where sprites and the mouse are.
@@ -55,11 +60,9 @@ Lines 1890, 1900, 1910, 1920 ...: sprite animation is not in STOS mode yet, and 
 
 Not in STOS mode yet:
 
-- sprite banks, so sprites have no images yet;
 - `move` and `anim`, which move and animate sprites by themselves;
-- music banks (`music`);
-- packed pictures (`unpack`, from the Compact extension);
-- other extensions, such as The Missing Link;
-- files and machine code.
+- `get sprite`, which grabs a sprite from a screen;
+- extensions other than Compact, such as The Missing Link;
+- machine code, and the memory commands `copy` and `fill`.
 
 > **Try it:** Type the example above, run it, then change the `palette` line to `palette $000,$007,$077,$777`.

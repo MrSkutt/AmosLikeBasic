@@ -1249,25 +1249,27 @@ public partial class MainWindow : Window
             SuggestedStartLocation = await Workspace.StartFolderAsync(sp, WorkspaceFolder.Projects),
             FileTypeFilter =
             [
-                new FilePickerFileType("AMOS or STOS program, or Amiga disk") { Patterns = ["*.amos", "*.AMOS", "*.amo", "*.asc", "*.ASC", "*.txt", "*.adf", "*.ADF", "*.bas", "*.BAS"] }
+                new FilePickerFileType("AMOS or STOS program, or a disk") { Patterns = ["*.amos", "*.AMOS", "*.amo", "*.asc", "*.ASC", "*.txt", "*.adf", "*.ADF", "*.bas", "*.BAS", "*.st", "*.ST", "*.msa", "*.MSA"] }
             ]
         });
         var file = files.FirstOrDefault();
         if (file?.Path.LocalPath is not { Length: > 0 } path) return;
         try
         {
-            // An Amiga disk: its files go into a folder next to it, and then the program is chosen
-            if (Path.GetExtension(path).Equals(".adf", StringComparison.OrdinalIgnoreCase))
+            // An Amiga or ST disk: its files go into a folder next to it, and then the program is chosen
+            var diskExt = Path.GetExtension(path).ToLowerInvariant();
+            if (diskExt is ".adf" or ".st" or ".msa")
             {
-                var folder = AdfDisk.Extract(path, Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path)));
+                var target = Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path));
+                var folder = diskExt == ".adf" ? AdfDisk.Extract(path, target) : StDisk.Extract(path, target);
                 var programs = AmosImport.FindPrograms(folder);
-                await AppendConsoleLineAsync($"The disk's files were copied to {folder} ({programs.Count} AMOS program(s)).");
+                await AppendConsoleLineAsync($"The disk's files were copied to {folder} ({programs.Count} AMOS or STOS program(s)).");
                 if (programs.Count == 0)
                 {
                     int exe = AmosImport.CountExecutables(folder);
                     await AppendConsoleLineAsync(exe > 0
-                        ? $"There is no AMOS program on the disk, only {exe} ready-made Amiga program(s), made with the AMOS compiler or another language. Only AMOS's own programs (.AMOS) can be imported."
-                        : "There is no AMOS program on the disk.");
+                        ? $"There is no AMOS or STOS program on the disk, only {exe} ready-made program(s), made with a compiler or another language. Only the BASIC's own programs (.AMOS, .BAS) can be imported."
+                        : "There is no AMOS or STOS program on the disk.");
                     return;
                 }
                 if (programs.Count == 1) path = programs[0];
@@ -1275,10 +1277,10 @@ public partial class MainWindow : Window
                 {
                     var picked = await sp.OpenFilePickerAsync(new FilePickerOpenOptions
                     {
-                        Title = "Which AMOS program on the disk?",
+                        Title = "Which program on the disk?",
                         AllowMultiple = false,
                         SuggestedStartLocation = await sp.TryGetFolderFromPathAsync(Path.GetDirectoryName(programs[0])!),
-                        FileTypeFilter = [new FilePickerFileType("AMOS program") { Patterns = ["*.amos", "*.AMOS", "*.Amos", "*.asc"] }]
+                        FileTypeFilter = [new FilePickerFileType("AMOS or STOS program") { Patterns = ["*.amos", "*.AMOS", "*.Amos", "*.asc", "*.bas", "*.BAS"] }]
                     });
                     if (picked.FirstOrDefault()?.Path.LocalPath is not { Length: > 0 } chosen) return;
                     path = chosen;

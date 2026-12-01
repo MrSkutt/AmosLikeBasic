@@ -217,4 +217,156 @@ public class StosModeTests
         Assert.True(StosDialect.IsStos(text));
         Assert.Contains("20 goto 10", text);
     }
+
+    // ── Step 2: sprites, packed pictures, music and disks ─────────────────
+    private static byte[] Word(int v) => [(byte)(v >> 8), (byte)v];
+
+    [Fact]
+    public void A_sprite_bank_gives_images_with_their_hot_spots()
+    {
+        // One low resolution sprite, 16 x 2: line 0 is colour 1 at the left dot, line 1 colour 8
+        var d = new List<byte>();
+        d.AddRange(Long((int)StosBank.SpriteMagic));
+        d.AddRange(Long(18));            // the low resolution list, 18 bytes on from here (at 22)
+        d.AddRange(Long(100)); d.AddRange(Long(100));
+        d.AddRange(Word(1)); d.AddRange(Word(0)); d.AddRange(Word(0));
+        d.AddRange(Long(8 + 36));        // the sprite's data, after its entry and the palette
+        d.AddRange(new byte[] { 1, 2, 3, 1 });   // 1 word wide, 2 high, hot spot 3, 1
+        d.AddRange("PALT"u8.ToArray());
+        for (int i = 0; i < 16; i++) d.AddRange(Word(i == 1 ? 0x700 : 0));
+        d.AddRange(new byte[] { 0x80, 0, 0, 0, 0, 0, 0, 0 });        // line 0: plane 0
+        d.AddRange(new byte[] { 0, 0, 0, 0, 0, 0, 0x80, 0 });        // line 1: plane 3
+        d.AddRange(new byte[4]);                                     // the mask
+        var (sprites, palette) = StosBanks.ReadSprites(d.ToArray(), 0);
+        Assert.Single(sprites);
+        Assert.Equal(16, sprites[0].Width);
+        Assert.Equal(2, sprites[0].Height);
+        Assert.Equal(3, sprites[0].HotX);
+        Assert.Equal(1, sprites[0].Pixels[0]);
+        Assert.Equal(8, sprites[0].Pixels[16]);
+        Assert.Equal(0xFF0000, palette[1]);
+    }
+
+    [Fact]
+    public void A_picture_packed_by_Compact_is_unpacked_into_screen_memory()
+    {
+        // 16 dots by 2 lines at group 1, line 3: every byte new (all bits of both streams set)
+        var d = new List<byte>();
+        d.AddRange(Long((int)StosBank.PackedMagic));
+        d.AddRange(Word(0)); d.AddRange(Word(1)); d.AddRange(Word(3));   // low resolution, at x group 1, line 3
+        d.AddRange(Word(1)); d.AddRange(Word(1)); d.AddRange(Word(0)); d.AddRange(Word(2)); // 1 group, 1 block of 2 lines
+        d.AddRange(Word(2));                                         // flags: show its colours
+        d.AddRange(Long(70 + 17)); d.AddRange(Long(70 + 17 + 4));     // the two bit streams
+        d.AddRange(new byte[4]);
+        while (d.Count < 38) d.Add(0);
+        for (int i = 0; i < 16; i++) d.AddRange(Word(i == 3 ? 0x077 : 0));
+        while (d.Count < 70) d.Add(0);
+        d.Add(0);                                                    // the byte before the first
+        for (int i = 1; i <= 16; i++) d.Add((byte)i);                // plane 0: even line 3, 4, odd 3, 4; plane 1 ...
+        d.AddRange(new byte[] { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF });
+        var screen = new byte[32000];
+        var p = StosBanks.UnpackInto(d.ToArray(), screen);
+        Assert.NotNull(p);
+        int at = 3 * 160 + 8;
+        Assert.Equal(1, screen[at]);          // plane 0, the even byte, line 3
+        Assert.Equal(2, screen[at + 160]);    // line 4
+        Assert.Equal(3, screen[at + 1]);      // the odd byte
+        Assert.Equal(5, screen[at + 2]);      // plane 1
+        Assert.Equal(0x00FFFF, p!.Palette[3]);
+    }
+
+    [Fact]
+    public void A_tune_plays_its_notes_with_the_volume_envelope()
+    {
+        // Bank: magic, tune 1 at 8, 0; tune: magic, tempo 100, voice A at 12
+        var t = new List<byte>();
+        t.AddRange(Long((int)StosMusic.TuneMagic));
+        t.AddRange(Word(100)); t.AddRange(Word(12)); t.AddRange(Word(0)); t.AddRange(Word(0));
+        t.AddRange(Word(0xC100)); t.AddRange(Word(30));     // the volume envelope at 30
+        t.AddRange(Word(0x0225));                            // note 37 (middle C), 4 rows
+        t.AddRange(Word(0x8000));                            // the end
+        while (t.Count < 30) t.Add(0);
+        t.AddRange(new byte[] { 100, 3, 0, 5, 0x80 });       // up by 5 three times, every frame; then it stops
+        var bank = new List<byte>();
+        bank.AddRange(Long((int)StosBank.MusicMagic)); bank.AddRange(Long(12)); bank.AddRange(Long(0));
+        bank.AddRange(t);
+        var data = bank.ToArray();
+        int start = StosBanks.TuneStart(data, 1);
+        Assert.Equal(12, start);
+        var m = new StosMusic(data, start);
+        m.Tick();
+        int period = m.Registers[0] | m.Registers[1] << 8;
+        Assert.InRange(period, 470, 482);                    // 2 MHz / 16 / 261.6 Hz
+        m.Tick(); m.Tick(); m.Tick();
+        Assert.Equal(15, m.Registers[8]);
+        for (int i = 0; i < 10; i++) m.Tick();
+        Assert.True(m.Ended);
+    }
+
+    [Fact]
+    public void An_ST_disk_is_read_as_ST_and_as_MSA()
+    {
+        // A FAT12 disk: boot sector, one sector of FAT, 16 root entries, a file of 3 bytes
+        var disk = new byte[9 * 512 * 2];
+        disk[11] = 0; disk[12] = 2; disk[13] = 1; disk[14] = 1; disk[16] = 1; disk[17] = 16; disk[22] = 1;
+        disk[19] = (byte)(disk.Length / 512); disk[20] = (byte)(disk.Length / 512 >> 8);
+        int fat = 512, root = 1024, data = root + 16 * 32;
+        disk[fat] = 0xF9; disk[fat + 1] = 0xFF; disk[fat + 2] = 0xFF; disk[fat + 3] = 0xFF; disk[fat + 4] = 0x0F;   // cluster 2: the end
+        System.Text.Encoding.ASCII.GetBytes("GAMEDISK   ").CopyTo(disk, root); disk[root + 11] = 0x08;
+        System.Text.Encoding.ASCII.GetBytes("GAME    BAS").CopyTo(disk, root + 32);
+        disk[root + 32 + 26] = 2; disk[root + 32 + 28] = 3;
+        disk[data] = (byte)'L'; disk[data + 1] = (byte)'i'; disk[data + 2] = (byte)'o';
+        var files = StDisk.ReadFiles(disk);
+        Assert.Single(files);
+        Assert.Equal("GAME.BAS", files[0].Path);
+        Assert.Equal("Lio"u8.ToArray(), files[0].Data);
+        Assert.Equal("GAMEDISK", StDisk.VolumeName(disk));
+
+        // The same disk as MSA: 9 sectors, 1 side, tracks 0 – 1; track 0 packed, track 1 as it is
+        var msa = new List<byte>();
+        msa.AddRange(Word(0x0E0F)); msa.AddRange(Word(9)); msa.AddRange(Word(0)); msa.AddRange(Word(0)); msa.AddRange(Word(1));
+        var track0 = new List<byte>();
+        for (int i = 0; i < 4608; )
+        {
+            int run = 1;
+            while (i + run < 4608 && disk[i + run] == disk[i] && run < 1000) run++;
+            if (run > 4 || disk[i] == 0xE5) { track0.Add(0xE5); track0.Add(disk[i]); track0.AddRange(Word(run)); }
+            else for (int k = 0; k < run; k++) track0.Add(disk[i]);
+            i += run;
+        }
+        msa.AddRange(Word(track0.Count)); msa.AddRange(track0);
+        msa.AddRange(Word(4608)); msa.AddRange(disk.Skip(4608).Take(4608));
+        Assert.Equal(disk, StDisk.Sectors(msa.ToArray()));
+    }
+
+    [AvaloniaFact]
+    public void Music_and_unpack_run_from_a_program()
+    {
+        var (r, _) = Stos("10 reserve as screen 5 : tempo 50 : music off : transpose 2", 1);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+    }
+
+    [AvaloniaFact]
+    public void Files_are_read_with_ST_paths_from_the_top_of_the_disk()
+    {
+        var disk = Path.Combine(Path.GetTempPath(), "stos-disk-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(disk, "DATA"));
+        Directory.CreateDirectory(Path.Combine(disk, "GAME"));
+        File.WriteAllText(Path.Combine(disk, AdfDisk.DiskMarker), "GAMEDISK");
+        File.WriteAllText(Path.Combine(disk, "DATA", "LEVEL.TXT"), "7\r\nSEVEN\r\n");
+        var old = ResourceLoader.ProjectFolder;
+        ResourceLoader.ProjectFolder = Path.Combine(disk, "GAME");
+        try
+        {
+            var (r, v) = Stos("""
+                10 open in #1,"\data\level.txt" : input #1,a,b$ : close #1
+                20 c$="a\t" : c=len(c$)
+                """);
+            Assert.True(r.Errors.Count == 0, r.Describe());
+            Assert.Equal(7, V(v, "a"));
+            Assert.Equal("SEVEN", v["b$"]);
+            Assert.Equal(3, V(v, "c"));                // STOS's strings have no escapes
+        }
+        finally { ResourceLoader.ProjectFolder = old; }
+    }
 }
