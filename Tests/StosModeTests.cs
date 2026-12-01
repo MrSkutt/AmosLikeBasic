@@ -135,6 +135,17 @@ public class StosModeTests
     }
 
     [AvaloniaFact]
+    public void A_text_variable_without_a_value_is_empty()
+    {
+        // Zoltar's menu: "if t$<>"" then ... print t$" must not print a 0
+        var (r, v) = Stos("10 if t$ <> \"\" then b=1\n20 a$=t$+\"x\" : c=len(u$)");
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.False(v.ContainsKey("b"));
+        Assert.Equal("x", v["a$"]);
+        Assert.Equal(0, V(v, "c"));
+    }
+
+    [AvaloniaFact]
     public void Joystick_and_mouse_functions_need_no_brackets()
     {
         var (r, v) = Stos("10 a=jleft : b=fire : c=x mouse : d=joy", 1);

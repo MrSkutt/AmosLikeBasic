@@ -5671,7 +5671,8 @@ public static partial class AmosRunner
                 // ... existing code ...
             }
             if (v.TryGetValue(id, out var valVar)) return valVar;
-            return 0.0;
+            // In AMOS and STOS a text variable that has not been given a value is empty
+            return id.EndsWith('$') && Amos != null ? "" : 0.0;
         }
         return 0.0;
     }

@@ -288,8 +288,10 @@ public static partial class AmosRunner
     private sealed class VarNode : ExprNode
     {
         private readonly string _name;
-        public VarNode(string name) => _name = name;
-        public override object Eval(in EvalContext c) => c.Vars.TryGetValue(_name, out var v) ? v : Zero;
+        private readonly bool _text;
+        public VarNode(string name) { _name = name; _text = name.EndsWith('$'); }
+        public override object Eval(in EvalContext c) =>
+            c.Vars.TryGetValue(_name, out var v) ? v : _text && Amos != null ? "" : Zero;
     }
 
     private sealed class InkeyNode : ExprNode
