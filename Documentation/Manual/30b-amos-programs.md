@@ -6,6 +6,8 @@ AMOS Like Basic is inspired by AMOS, but its language is not quite the same. To 
 
 Choose **Project → Import AMOS program...** and pick the program: an `.amos` file, as AMOS saves them, or a text version (`.asc`, `.amo`), as **Save Ascii** in AMOS makes.
 
+You can also pick an Amiga disk image (`.adf`). Its files are copied into a folder next to it, with the name of the disk, and if there are several AMOS programs on it you choose one. Programs on disks often name their files with the disk in front, such as `"MyDisk:gfx/title.iff"` or `"df0:music/song.mod"`; in AMOS mode such names are looked for from the top of that folder, and capitals do not matter, as on the Amiga. A disk with only ready-made programs (made with the AMOS compiler) has no AMOS code to import, and the log says so.
+
 An `.amos` file often has memory banks saved with it: sprites, icons, packed pictures or music. They are saved next to it as a file of their own, with the program's name and `.abs`, and a line at the top of the program loads them when it runs.
 
 The program opens in the editor with this line at the top:

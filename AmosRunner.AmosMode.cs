@@ -140,6 +140,48 @@ public static partial class AmosRunner
         }
     }
 
+    // A file name from an AMOS program. Amiga names can start with a disk or device ("df0:gfx/pic.iff",
+    // "MyDisk:music/song.mod"), and the Amiga does not care about capitals; the name is looked for in
+    // the program's folder and from the root of the disk it came from (see AdfDisk.Extract)
+    internal static string AmosPath(string file)
+    {
+        var f = file.Replace('\\', '/').Trim();
+        int colon = f.IndexOf(':');
+        bool device = colon > 1 || (colon == 1 && !OperatingSystem.IsWindows());
+        if (device) f = f[(colon + 1)..].TrimStart('/');
+        var folder = ResourceLoader.ProjectFolder;
+        var root = folder == null ? null : DiskRoot(folder);
+        if (device && root != null && FindIgnoringCase(root, f) is { } onDisk) return onDisk;
+        if (folder != null && FindIgnoringCase(folder, f) is { } here) return here;
+        if (root != null && FindIgnoringCase(root, f) is { } fromRoot) return fromRoot;
+        return ResourceLoader.GetPath(f);
+    }
+
+    private static string? DiskRoot(string folder)
+    {
+        for (var d = new DirectoryInfo(folder); d != null; d = d.Parent)
+            if (File.Exists(Path.Combine(d.FullName, AdfDisk.DiskMarker))) return d.FullName;
+        return null;
+    }
+
+    private static string? FindIgnoringCase(string dir, string relative)
+    {
+        var exact = Path.Combine(dir, relative);
+        if (File.Exists(exact)) return exact;
+        string current = dir;
+        var parts = relative.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < parts.Length; i++)
+        {
+            if (parts[i] == "..") { current = Path.GetDirectoryName(current) ?? current; continue; }
+            bool last = i == parts.Length - 1;
+            var match = (last ? Directory.EnumerateFiles(current) : Directory.EnumerateDirectories(current))
+                .FirstOrDefault(p => string.Equals(Path.GetFileName(p), parts[i], StringComparison.OrdinalIgnoreCase));
+            if (match == null) return null;
+            current = match;
+        }
+        return File.Exists(current) ? current : null;
+    }
+
     private static int ToRgb12(int rgb) => ((rgb >> 20) & 15) << 8 | ((rgb >> 12) & 15) << 4 | ((rgb >> 4) & 15);
 
     // Numbers as AMOS prints them: a space in front of positive ones, where the minus would be
@@ -261,7 +303,7 @@ public static partial class AmosRunner
             {
                 // Load Iff "file", n opens screen n in the size of the picture; without a number the
                 // picture goes into the current screen, which keeps its size
-                var iff = IffImage.Load(ResourceLoader.GetPath(S(0)));
+                var iff = IffImage.Load(AmosPath(S(0)));
                 AmosScreen s;
                 if (N(1) is { } n || amos.Current == null)
                 {
@@ -500,7 +542,7 @@ public static partial class AmosRunner
             case "MUSIC":
             {
                 int bank = N(0) ?? amos.Music.Keys.Concat(amos.Banks.Where(b => b.Value.Type == "Tracker").Select(b => b.Key)).DefaultIfEmpty(0).First();
-                if (amos.Music.TryGetValue(bank, out var file)) PlayMusic(file, audioEngine);
+                if (amos.Music.TryGetValue(bank, out var file)) PlayMusic(AmosPath(file), audioEngine);
                 else if (amos.Banks.TryGetValue(bank, out var tb) && tb.Type == "Tracker")
                 {
                     // A module kept in a bank is played from a file of its own
@@ -520,7 +562,7 @@ public static partial class AmosRunner
                 string file = S(0);
                 string ext = Path.GetExtension(file).ToLowerInvariant();
                 if (ext is ".mod" or ".xm" or ".med") { amos.Music[N(1) ?? 3] = file; break; }
-                var banks = AmosBanks.Read(File.ReadAllBytes(ResourceLoader.GetPath(file)));
+                var banks = AmosBanks.Read(File.ReadAllBytes(AmosPath(file)));
                 foreach (var b in banks) AmosAddBank(amos, b, banks.Count == 1 ? N(1) : null);
                 break;
             }

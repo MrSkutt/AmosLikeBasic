@@ -591,6 +591,84 @@ public class AmosModeTests
         Assert.Equal(5, Convert.ToDouble(debug!.Live!["A"]));
     }
 
+    // A small Amiga disk: block 880 is the root, with a file in it and one in a folder
+    private static byte[] Disk(bool ffs, string volume, params (string Path, byte[] Data)[] files)
+    {
+        var d = new byte[1760 * 512];
+        d[0] = (byte)'D'; d[1] = (byte)'O'; d[2] = (byte)'S'; d[3] = (byte)(ffs ? 1 : 0);
+        int next = 882;
+        void W(int block, int off, uint v) { int p = block * 512 + off; d[p] = (byte)(v >> 24); d[p + 1] = (byte)(v >> 16); d[p + 2] = (byte)(v >> 8); d[p + 3] = (byte)v; }
+        void Name(int block, string n) { d[block * 512 + 432] = (byte)n.Length; System.Text.Encoding.ASCII.GetBytes(n).CopyTo(d, block * 512 + 433); }
+        void Link(int dir, int header) { for (int i = 0; i < 72; i++) if (d[dir * 512 + 24 + i * 4 + 3] == 0 && d[dir * 512 + 24 + i * 4 + 2] == 0) { W(dir, 24 + i * 4, (uint)header); return; } }
+        W(880, 0, 2); W(880, 508, 1); Name(880, volume);
+        var dirs = new Dictionary<string, int> { [""] = 880 };
+        foreach (var (path, data) in files)
+        {
+            var parts = path.Split('/');
+            string at = "";
+            for (int k = 0; k < parts.Length - 1; k++)
+            {
+                var key = at + parts[k] + "/";
+                if (!dirs.ContainsKey(key))
+                {
+                    int db = next++;
+                    W(db, 0, 2); W(db, 508, 2); Name(db, parts[k]);
+                    Link(dirs[at], db);
+                    dirs[key] = db;
+                }
+                at = key;
+            }
+            int h = next++;
+            W(h, 0, 2); W(h, 508, unchecked((uint)-3)); Name(h, parts[^1]); W(h, 324, (uint)data.Length);
+            Link(dirs[at], h);
+            int per = ffs ? 512 : 488, n = (data.Length + per - 1) / per;
+            W(h, 8, (uint)n);
+            for (int i = 0; i < n; i++)
+            {
+                int b = next++;
+                W(h, 24 + (71 - i) * 4, (uint)b);
+                int len = Math.Min(per, data.Length - i * per);
+                if (ffs) Array.Copy(data, i * per, d, b * 512, len);
+                else { W(b, 0, 8); W(b, 12, (uint)len); Array.Copy(data, i * per, d, b * 512 + 24, len); }
+            }
+        }
+        return d;
+    }
+
+    [Fact]
+    public void An_Amiga_disk_is_read_in_both_file_systems()
+    {
+        var big = Enumerable.Range(0, 2000).Select(i => (byte)i).ToArray();
+        foreach (var ffs in new[] { false, true })
+        {
+            var files = AdfDisk.ReadFiles(Disk(ffs, "MyDisk", ("Game.AMOS", new byte[] { 1, 2, 3 }), ("gfx/Pic.iff", big)));
+            Assert.Equal(new[] { "Game.AMOS", "gfx/Pic.iff" }, files.Select(f => f.Path).OrderBy(x => x).ToArray());
+            Assert.Equal(big, files.Single(f => f.Path == "gfx/Pic.iff").Data);
+        }
+    }
+
+    [Fact]
+    public void Files_from_a_disk_are_found_with_the_disk_name_and_any_capitals()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "amos-adf-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var saved = ResourceLoader.ProjectFolder;
+        try
+        {
+            var adf = Path.Combine(dir, "disk.adf");
+            File.WriteAllBytes(adf, Disk(false, "MyDisk", ("Progs/Game.AMOS", Tokenised(Line(0x0C, 0xCA))), ("gfx/Pic.iff", new byte[] { 9 })));
+            var folder = AdfDisk.Extract(adf, Path.Combine(dir, "disk"));
+            var programs = AmosImport.FindPrograms(folder);
+            Assert.Single(programs);
+            ResourceLoader.ProjectFolder = Path.GetDirectoryName(programs[0]);
+            var expected = Path.Combine(folder, "gfx", "Pic.iff");
+            Assert.Equal(expected, AmosRunner.AmosPath("MyDisk:GFX/pic.IFF"), StringComparer.OrdinalIgnoreCase);
+            Assert.Equal(expected, AmosRunner.AmosPath("df0:gfx/Pic.iff"), StringComparer.OrdinalIgnoreCase);
+            Assert.Equal(expected, AmosRunner.AmosPath("gfx/pic.iff"), StringComparer.OrdinalIgnoreCase);
+        }
+        finally { ResourceLoader.ProjectFolder = saved; Directory.Delete(dir, true); }
+    }
+
     [AvaloniaFact]
     public void An_ordinary_program_is_not_changed_by_AMOS_mode()
     {

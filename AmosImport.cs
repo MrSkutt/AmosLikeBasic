@@ -11,6 +11,42 @@ public static class AmosImport
 {
     public static string ReadProgram(string path) => ReadProgram(path, out _);
 
+    // Ready-made Amiga programs in a folder (hunk files, such as the AMOS compiler makes): they hold
+    // no AMOS code to import
+    public static int CountExecutables(string folder)
+    {
+        int n = 0;
+        foreach (var f in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+        {
+            try
+            {
+                using var s = File.OpenRead(f);
+                var head = new byte[4];
+                if (s.Read(head, 0, 4) == 4 && head[0] == 0 && head[1] == 0 && head[2] == 3 && head[3] == 0xF3) n++;
+            }
+            catch (IOException) { }
+        }
+        return n;
+    }
+
+    // The AMOS programs in a folder and its folders (a disk that was unpacked), the biggest first
+    public static List<string> FindPrograms(string folder)
+    {
+        var list = new List<string>();
+        foreach (var f in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+        {
+            try
+            {
+                using var s = File.OpenRead(f);
+                var head = new byte[20];
+                if (s.Read(head, 0, 20) == 20 && AmosTokenised.IsTokenised(head)) list.Add(f);
+            }
+            catch (IOException) { }
+        }
+        list.Sort((a, b) => new FileInfo(b).Length.CompareTo(new FileInfo(a).Length));
+        return list;
+    }
+
     // notes: what the user should know, such as where the banks were saved
     public static string ReadProgram(string path, out List<string> notes)
     {

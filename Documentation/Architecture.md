@@ -336,6 +336,10 @@ Professional program. `ExecuteAsync` sees the line and works in three steps:
    colours and written straight into the layers (`AmosGraphics.AmosWriteLayer`), the back screen in
    layer 0. `IffImage` (in Core) reads IFF ILBM pictures.
 
+An Amiga disk image is unpacked by `AdfDisk` (OFS and FFS) into a folder with a `.amigadisk` file
+naming the disk; `AmosRunner.AmosPath` finds names such as `"Disk:gfx/pic.iff"` from there, without
+caring about capitals.
+
 `AmosMachine.Hardware.cs` adds AMAL (`AmalChannel` in `AmosAmal.cs`, ticked at each `WAIT VBL`
 before the screens are drawn), the mouse (`GameMouse`, kept up to date by the game window) and a
 copper: hardware writes (`$DFFxxx`) are caught, and when a program has turned AMOS's copper off and

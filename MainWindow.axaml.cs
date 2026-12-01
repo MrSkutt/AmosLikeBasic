@@ -1249,13 +1249,41 @@ public partial class MainWindow : Window
             SuggestedStartLocation = await Workspace.StartFolderAsync(sp, WorkspaceFolder.Projects),
             FileTypeFilter =
             [
-                new FilePickerFileType("AMOS program") { Patterns = ["*.amos", "*.AMOS", "*.amo", "*.asc", "*.txt"] }
+                new FilePickerFileType("AMOS program or Amiga disk") { Patterns = ["*.amos", "*.AMOS", "*.amo", "*.asc", "*.txt", "*.adf", "*.ADF"] }
             ]
         });
         var file = files.FirstOrDefault();
         if (file?.Path.LocalPath is not { Length: > 0 } path) return;
         try
         {
+            // An Amiga disk: its files go into a folder next to it, and then the program is chosen
+            if (Path.GetExtension(path).Equals(".adf", StringComparison.OrdinalIgnoreCase))
+            {
+                var folder = AdfDisk.Extract(path, Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path)));
+                var programs = AmosImport.FindPrograms(folder);
+                await AppendConsoleLineAsync($"The disk's files were copied to {folder} ({programs.Count} AMOS program(s)).");
+                if (programs.Count == 0)
+                {
+                    int exe = AmosImport.CountExecutables(folder);
+                    await AppendConsoleLineAsync(exe > 0
+                        ? $"There is no AMOS program on the disk, only {exe} ready-made Amiga program(s), made with the AMOS compiler or another language. Only AMOS's own programs (.AMOS) can be imported."
+                        : "There is no AMOS program on the disk.");
+                    return;
+                }
+                if (programs.Count == 1) path = programs[0];
+                else
+                {
+                    var picked = await sp.OpenFilePickerAsync(new FilePickerOpenOptions
+                    {
+                        Title = "Which AMOS program on the disk?",
+                        AllowMultiple = false,
+                        SuggestedStartLocation = await sp.TryGetFolderFromPathAsync(Path.GetDirectoryName(programs[0])!),
+                        FileTypeFilter = [new FilePickerFileType("AMOS program") { Patterns = ["*.amos", "*.AMOS", "*.Amos", "*.asc"] }]
+                    });
+                    if (picked.FirstOrDefault()?.Path.LocalPath is not { Length: > 0 } chosen) return;
+                    path = chosen;
+                }
+            }
             Editor.Text = AmosImport.ReadProgram(path, out var notes);
             foreach (var note in notes) await AppendConsoleLineAsync(note);
             _currentProjectFile = null;
