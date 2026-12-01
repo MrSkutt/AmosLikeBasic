@@ -1162,10 +1162,19 @@ public partial class MainWindow : Window
     {
         // NEW: Check before we clear
         if (!await CheckUnsavedChangesAsync()) return;
-        
-        Editor.Text = "";
+
+        // Project → New → AMOS Like Basic, AMOS or STOS: the first line chooses the mode, and the
+        // program starts with a line to go on from
+        var kind = (sender as MenuItem)?.Tag as string ?? "basic";
+        Editor.Text = kind switch
+        {
+            "amos" => AmosDialect.Marker + ": this program follows AMOS Professional's rules\nScreen Open 0,320,256,16,Lowres\nCls 0\n",
+            "stos" => StosDialect.Marker + ": this program follows STOS BASIC's rules\n10 mode 0 : key off : curs off : hide\n20 cls\n",
+            _ => "",
+        };
         _currentProjectFile = null; // Reset the file reference
         _importFolder = null;
+        _importName = null;
         _gfx.Clear(Colors.Black);
         _textScreen.Clear();
         if (_screenWindow?.Console != null) _screenWindow.Console.Text = "";
@@ -1176,9 +1185,12 @@ public partial class MainWindow : Window
         _breakpoints.Clear();
         VariableListBox.ItemsSource = null;
         _gfx.ClearAllResources();
-        Editor.TextArea.Caret.Offset = 0;
+        Editor.TextArea.Caret.Offset = Editor.Text.Length;   // after the starting lines, ready to go on
         Editor.TextArea.Caret.BringCaretToView();
+        _isDirty = false;
         UpdateTitleBar(); // Update to "Untitled"
+        UpdateModeBadge();
+        Editor.Focus();
     }
 
 

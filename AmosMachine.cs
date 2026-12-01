@@ -582,7 +582,7 @@ public sealed partial class AmosMachine
     }
 }
 
-// The Amiga's Topaz font, 8 x 8, taken from the Topaz TrueType font in fonts/
+// The Amiga's Topaz font, 8 x 8, read from the Topaz TrueType font in fonts/
 public static class TopazFont
 {
     private static byte[][]? _glyphs;
@@ -599,10 +599,12 @@ public static class TopazFont
         for (int i = 0; i < 256; i++) glyphs[i] = new byte[8];
         try
         {
+            // The TrueType Topaz is 8 dots wide at size 16 and its rows are doubled; drawn big (each dot
+            // 10 x 20) and read at the middle of every dot, it gives the Amiga's 8 x 8 font exactly
             using var tf = SKTypeface.FromFile(ResourceLoader.GetPath("fonts/Topaz_a500_v1.0.ttf"));
-            using var font = new SKFont(tf, 8) { Edging = SKFontEdging.Alias, Hinting = SKFontHinting.None };
+            using var font = new SKFont(tf, 160) { Edging = SKFontEdging.Alias, Hinting = SKFontHinting.None };
             font.GetFontMetrics(out var m);
-            using var bmp = new SKBitmap(16, 16, SKColorType.Gray8, SKAlphaType.Opaque);
+            using var bmp = new SKBitmap(80, 160, SKColorType.Gray8, SKAlphaType.Opaque);
             using var canvas = new SKCanvas(bmp);
             using var paint = new SKPaint { Color = SKColors.White, IsAntialias = false };
             float baseline = -m.Ascent;
@@ -614,7 +616,7 @@ public static class TopazFont
                 {
                     byte bits = 0;
                     for (int k = 0; k < 8; k++)
-                        if (bmp.GetPixel(k, r).Red > 127) bits |= (byte)(0x80 >> k);
+                        if (bmp.GetPixel(k * 10 + 5, r * 20 + 10).Red > 127) bits |= (byte)(0x80 >> k);
                     glyphs[ch][r] = bits;
                 }
             }

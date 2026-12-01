@@ -24,7 +24,7 @@ Save the program as a project in the same folder as the `.BAS` file, so that it 
 
 To take the program back to an ST, choose **Project → Export as AMOS or STOS file...**. It is written as a `.BAS` file, as STOS saves them, with the banks of the `.BAS` file it came from. Every line needs its line number; comment lines without one are left out.
 
-You can write STOS code yourself too. Start with the line above and give every line a number:
+You can write STOS code yourself too. Choose **Project → New → STOS program**, or start with the line above, and give every line a number:
 
 ```text
 ' STOS mode

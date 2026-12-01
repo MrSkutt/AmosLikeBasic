@@ -680,4 +680,16 @@ public class AmosModeTests
         Assert.Equal(1, Convert.ToDouble(debug.Live["C"]));
         Assert.Null(AmosRunner.Amos);
     }
+
+    [AvaloniaFact]
+    public void The_Topaz_font_is_8_by_8_with_its_gaps()
+    {
+        // H: two strokes with a gap, joined in the middle
+        Assert.Equal(new byte[] { 0x66, 0x66, 0x66, 0x7E, 0x66, 0x66, 0x66, 0x00 }, TopazFont.Glyph('H'));
+        // j: the dot, a gap, and the tail under the line
+        var j = TopazFont.Glyph('j');
+        Assert.Equal(0x06, j[0]);
+        Assert.Equal(0x00, j[1]);
+        Assert.Equal(0x3C, j[7]);
+    }
 }

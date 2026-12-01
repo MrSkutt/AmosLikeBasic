@@ -20,7 +20,11 @@
         <Menu Name="TopMenu" DockPanel.Dock="Top" Focusable="False">
 
             <MenuItem Header="_Project">
-                <MenuItem Header="New" Click="NewProject_OnClick"/>
+                <MenuItem Header="New">
+                    <MenuItem Header="AMOS Like Basic program" Tag="basic" Click="NewProject_OnClick"/>
+                    <MenuItem Header="AMOS program (AMOS mode)" Tag="amos" Click="NewProject_OnClick"/>
+                    <MenuItem Header="STOS program (STOS mode)" Tag="stos" Click="NewProject_OnClick"/>
+                </MenuItem>
                 <MenuItem Header="Open..." Click="OpenProject_OnClick"/>
                 <MenuItem Header="Import AMOS or STOS program..." Click="ImportAmos_OnClick"/>
                 <MenuItem Header="Export as AMOS or STOS file..." Click="ExportAmos_OnClick"/>

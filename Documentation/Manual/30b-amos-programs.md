@@ -20,7 +20,7 @@ That line is what turns AMOS mode on, so leave it there. The bar above the edito
 
 To take the program back to an Amiga, choose **Project → Export as AMOS or STOS file...**. It is written as an `.AMOS` file, as AMOS Professional saves them, with the banks of its `.abs` file. AMOS tests the program when it loads it, as it does with a program it has not run yet.
 
-You can also write AMOS code yourself. Start a new program with the line above, and the rest is AMOS:
+You can also write AMOS code yourself. Choose **Project → New → AMOS program**, or start a program with the line above, and the rest is AMOS:
 
 ```text
 ' AMOS mode
