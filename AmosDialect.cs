@@ -83,6 +83,7 @@ public static class AmosDialect
         "stos dreg", "stos areg", "stos call", "stos copy", "stos fill",
         // C64 mode's own (C64Dialect, AmosRunner.C64Mode.cs)
         "c64 print", "c64 input", "c64 poke", "c64 sys", "c64 wait", "c64 time", "c64 end", "c64 stop", "c64 syntax", "c64 memory",
+        "c64 printf", "c64 inputf", "c64 open", "c64 close", "c64 cmd", "c64 load", "c64 save", "c64 verify",
     ];
 
     private static readonly (string Phrase, int Kind)[] AllKeywords =

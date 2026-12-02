@@ -40,6 +40,9 @@ public sealed class C64Machine : IMos6502Bus, IStosBackground
     private byte _ciaFlags, _ciaMask = 1;      // CIA 1's interrupt flags and which of them interrupt
     public bool CursorShown;                   // INPUT shows the cursor, blinking
     public List<object?> InputItems = new();
+    // The files, the disk drive and the printer (C64Files), and the program as it was typed, for SAVE
+    public readonly C64Files Files;
+    public string ProgramText = "";
     private readonly Random _rnd = new();
     private double _lastRnd = 0.5;
 
@@ -56,6 +59,7 @@ public sealed class C64Machine : IMos6502Bus, IStosBackground
 
     public C64Machine()
     {
+        Files = new C64Files(this);
         Cpu = new Mos6502(this) { S = 0xF6 };
         Array.Fill(_kernal, (byte)0x60);
         void Code(int address, params byte[] code) => code.CopyTo(_kernal, address - 0xE000);

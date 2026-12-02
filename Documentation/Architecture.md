@@ -436,6 +436,16 @@ loop adds `C64CyclesPerStatement` of the C64's time for each statement and lets 
 a frame's worth (19656 cycles), which keeps the C64's BASIC speed; the raster line, TI and the CIA
 timers are worked out from that time.
 
+`C64Files` (`C64Machine.Files`) is the KERNAL's files and its devices: `C64 Open`, `Close`, `Printf`
+(PRINT#), `Inputf` (INPUT#), `C64_GETF$` (GET#) and `Cmd` go to it. The drive (8 – 11) and the datasette (1)
+are the project folder, a C64 file `NAME` of type SEQ being `NAME.seq` there, as `D64Disk.Extract` writes
+them; files written are kept in memory and written when they are closed (or the program ends). The
+command channel (15) keeps the 1541's status text and takes S, R, C, I, V, N (which leaves the folder
+alone) and UJ. `C64 Load` of a BASIC program throws `C64ChainException`: the main loop's handler keeps
+the variables in it, and `ExecuteAsync`, a loop round `ExecuteOnceAsync`, runs the loaded program on the
+same `C64Machine` with them. Other files go into memory at their address, and the line goes on with
+`Goto` to the first line, as the C64 starts a program again after a LOAD.
+
 `C64Sound` (Core) plays the SID (`SidChip`). Each write carries the C64's time when the program made it,
 and the audio thread plays the writes that far apart, a little later. `SYS` runs the 6510 (`Mos6502`)
 on the program's thread a frame at a time, with interrupts from CIA 1's timer and the raster; a small
@@ -647,7 +657,7 @@ The main groups:
 | 3D objects | `Scene3D.cs` (shapes, camera, drawing) and `AmosGraphics.ThreeD.cs` (the program's objects) |
 | AMOS mode | `AmosDialect.cs` (AMOS text to our statements), `AmosRunner.AmosMode.cs` (the commands), `AmosMachine.cs` (the screens); see 4.5 |
 | STOS mode | `StosDialect.cs` (STOS text to AMOS text), `AmosRunner.StosMode.cs` (the commands), `AmosMachine.Stos.cs` (the screens), `StosMachine.cs` (machine code); see 4.6 |
-| C64 mode | `C64Dialect.cs` (C64 BASIC to AMOS text), `AmosRunner.C64Mode.cs` (the commands), `C64Machine.cs` (memory, screen editor, VIC-II, SYS), `C64Basic.cs` and `C64Sound.cs` in Core; see 4.7 |
+| C64 mode | `C64Dialect.cs` (C64 BASIC to AMOS text), `AmosRunner.C64Mode.cs` (the commands), `C64Machine.cs` (memory, screen editor, VIC-II, SYS), `C64Files.cs` (files, disk drive, LOAD/SAVE), `C64Basic.cs` and `C64Sound.cs` in Core; see 4.7 |
 | frame timing | `DisplayClock.cs`, `PresentFrame` / `LatchShownFrame`; measure with `AMOS_FRAMELOG` |
 | the synth's sound | `RenderDry`, `NextModulation`, `Oscillator`, `ApplyFilter` in `ChiptuneSynth.cs` |
 | a tracker effect | `ReadRow` / `TickEffects` in `ChiptuneSynth.Tracker.cs` |

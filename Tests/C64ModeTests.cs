@@ -289,12 +289,112 @@ public class C64ModeTests
         Assert.NotNull(Machine.Sound);
     }
 
-    [AvaloniaFact]
-    public void Commands_not_done_yet_are_left_out_with_a_warning()
+    // A program run with the drive's folder (8) as a new, empty folder of its own
+    private static (RunResult Result, Dictionary<string, object> Vars) OnDisk(string dir, string program, double seconds = 3)
     {
-        var log = new List<string>();
-        var r = BasicRunner.Run(C64Dialect.Marker + "\n10 OPEN 1,8,15:PRINT#1,\"I\":CLOSE 1\n20 A=1", 2);
-        Assert.True(r.Errors.Count == 0, r.Describe());
+        var old = ResourceLoader.ProjectFolder;
+        try
+        {
+            ResourceLoader.ProjectFolder = dir;
+            return C64(program, seconds);
+        }
+        finally { ResourceLoader.ProjectFolder = old; }
+    }
+
+    private static string NewFolder()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "c64-disk-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    [AvaloniaFact]
+    public void Files_are_written_and_read_on_the_disk_with_its_status()
+    {
+        var dir = NewFolder();
+        try
+        {
+            var (r, v) = OnDisk(dir, """
+                10 OPEN 2,8,2,"0:DATA,S,W"
+                20 PRINT#2,"HELLO":PRINT#2,42;",";"X"
+                30 CLOSE 2
+                40 OPEN 2,8,2,"DATA,S,R":INPUT#2,A$:INPUT#2,N,B$:X1=ST:CLOSE 2
+                50 OPEN 3,8,3,"DA*":GET#3,C$:CLOSE 3
+                60 OPEN 15,8,15:INPUT#15,X2,E$,X3,X4:CLOSE 15
+                70 OPEN 4,8,4,"DATA,S,W":CLOSE 4
+                80 OPEN 15,8,15:INPUT#15,X5:CLOSE 15
+                90 OPEN 1,8,1,"OUT,S,W":CMD 1:PRINT "AB";:PRINT#1:CLOSE 1
+                100 OPEN 15,8,15,"S0:DATA":INPUT#15,X6:CLOSE 15
+                110 OPEN 5,8,5,"MISSING":GET#5,M$:X7=ST:CLOSE 5
+                120 OPEN 6,4:PRINT#6,"ON PAPER":CLOSE 6
+                """);
+            Assert.True(r.Errors.Count == 0, r.Describe());
+            Assert.Equal("HELLO", v["A$"]);
+            Assert.Equal(42, V(v, "N"));
+            Assert.Equal("X", v["B$"]);
+            Assert.Equal(64, V(v, "X1"));          // the end of the file
+            Assert.Equal("H", v["C$"]);
+            Assert.Equal(0, V(v, "X2"));
+            Assert.Equal("OK", v["E$"]);
+            Assert.Equal(63, V(v, "X5"));          // FILE EXISTS: written over only with @
+            Assert.Equal(1, V(v, "X6"));           // FILES SCRATCHED
+            Assert.False(File.Exists(Path.Combine(dir, "DATA.seq")));
+            Assert.Equal("AB\r", Encoding.Latin1.GetString(File.ReadAllBytes(Path.Combine(dir, "OUT.seq"))));
+            Assert.Equal(66, V(v, "X7"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [AvaloniaFact]
+    public void Load_in_a_program_runs_the_next_one_or_puts_its_bytes_in_memory()
+    {
+        var dir = NewFolder();
+        try
+        {
+            File.WriteAllBytes(Path.Combine(dir, "NEXT.prg"), C64Basic.Encode("10 Z=Y+1:POKE 1024,Z\n"));
+            File.WriteAllBytes(Path.Combine(dir, "CODE.prg"), new byte[] { 0x00, 0xC0, 1, 2, 3 });
+            // LOAD "CODE",8,1 puts it at $C000 and the program starts again, with its variables
+            var (r, v) = OnDisk(dir, """
+                10 IF L=0 THEN L=1:LOAD "CODE",8,1
+                20 X=PEEK(49152)+PEEK(49154)
+                """);
+            Assert.True(r.Errors.Count == 0, r.Describe());
+            Assert.Equal(4, V(v, "X"));
+            Assert.Equal(1, V(v, "L"));
+
+            // A BASIC program runs in this one's place, and has its variables
+            (r, v) = OnDisk(dir, "10 Y=5:LOAD \"NEXT\",8\n20 POKE 1024,99\n");
+            Assert.True(r.Errors.Count == 0, r.Describe());
+            Assert.Equal(6, V(v, "Z"));
+            Assert.Equal(6, Machine.Ram[1024]);
+
+            (r, _) = OnDisk(dir, "10 LOAD \"NOTHERE\",8\n");
+            Assert.Contains(r.Errors, e => e.Contains("FILE NOT FOUND"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [AvaloniaFact]
+    public void Save_and_verify_write_the_program_as_a_PRG()
+    {
+        var dir = NewFolder();
+        try
+        {
+            var (r, v) = OnDisk(dir, """
+                10 SAVE "ME",8:VERIFY "ME",8
+                20 SAVE "ME",8:OPEN 15,8,15:INPUT#15,X1:CLOSE 15
+                30 SAVE "@0:ME",8:OPEN 15,8,15:INPUT#15,X2:CLOSE 15
+                40 OPEN 1,8,0,"$":GET#1,A$,B$:CLOSE 1
+                """);
+            Assert.True(r.Errors.Count == 0, r.Describe());
+            var saved = C64Basic.Decode(File.ReadAllBytes(Path.Combine(dir, "ME.prg")));
+            Assert.StartsWith("10 SAVE \"ME\",8:VERIFY \"ME\",8", saved, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(63, V(v, "X1"));
+            Assert.Equal(0, V(v, "X2"));
+            Assert.Equal(1.0, (double)((string)v["A$"])[0]);   // the directory as a program at $0401
+            Assert.Equal(4.0, (double)((string)v["B$"])[0]);
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     [Fact]

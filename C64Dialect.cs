@@ -33,12 +33,7 @@ public static class C64Dialect
     public sealed record Result(string Program, List<string> Warnings);
 
     // What C64 mode does not do yet, by keyword
-    private static readonly Dictionary<string, string> Later = new()
-    {
-        ["OPEN"] = "files and the disk drive", ["CLOSE"] = "files and the disk drive", ["PRINT#"] = "files and the disk drive",
-        ["INPUT#"] = "files and the disk drive", ["CMD"] = "files and the disk drive", ["LOAD"] = "loading", ["SAVE"] = "saving",
-        ["VERIFY"] = "saving",
-    };
+    private static readonly Dictionary<string, string> Later = new();
 
     public static Result ToAmos(string program)
     {
@@ -333,8 +328,49 @@ public static class C64Dialect
                 case "PRINT": return Print();
                 case "INPUT": return Input();
                 case "GET":
-                    if (At("#")) { Note("files and the disk drive"); Skip(); return ""; }
-                    return Get();
+                    if (Accept("#"))
+                    {
+                        var lf = Expr();
+                        Expect(",");
+                        return Get(lf);
+                    }
+                    return Get(null);
+                case "PRINT#":
+                {
+                    var lf = Expr();
+                    return "C64 Printf " + lf + "," + PrintItems(Accept(",") || AtEnd);
+                }
+                case "INPUT#":
+                {
+                    var lf = Expr();
+                    Expect(",");
+                    return FileInput(lf);
+                }
+                case "OPEN":
+                {
+                    var a = Args3Plus(4);
+                    return $"C64 Open {a[0]},{a.ElementAtOrDefault(1) ?? "1"},{a.ElementAtOrDefault(2) ?? "-1"},{a.ElementAtOrDefault(3) ?? "\"\""}";
+                }
+                case "CLOSE": return "C64 Close " + Expr();
+                case "CMD":
+                {
+                    var lf = Expr();
+                    var o = "C64 Cmd " + lf;
+                    if (Accept(",")) o += " : C64 Printf " + lf + "," + PrintItems(true);
+                    return o;
+                }
+                case "LOAD":
+                {
+                    var a = AtEnd ? new List<string>() : Args3Plus(3);
+                    var load = $"C64 Load {a.ElementAtOrDefault(0) ?? "\"\""},{a.ElementAtOrDefault(1) ?? "1"},{a.ElementAtOrDefault(2) ?? "0"}";
+                    // A LOAD in a program starts it again from its first line, with its variables
+                    return load + " : " + (FirstLine >= 0 ? "Goto " + FirstLine : "End");
+                }
+                case "SAVE": case "VERIFY":
+                {
+                    var a = AtEnd ? new List<string>() : Args3Plus(3);
+                    return $"C64 {(t.Text == "SAVE" ? "Save" : "Verify")} {a.ElementAtOrDefault(0) ?? "\"\""},{a.ElementAtOrDefault(1) ?? "1"},{a.ElementAtOrDefault(2) ?? "0"}";
+                }
                 case "IF": return If();
                 case "FOR":
                 {
@@ -465,7 +501,17 @@ public static class C64Dialect
         // PRINT a;b,c: each thing printed, then what follows it (0: nothing, 1: a comma, 2: a new line)
         private string Print()
         {
-            if (At("#")) { Note("files and the disk drive"); Skip(); return ""; }
+            if (Accept("#"))
+            {
+                var lf = Expr();
+                return "C64 Printf " + lf + "," + PrintItems(Accept(",") || AtEnd);
+            }
+            return "C64 Print " + PrintItems(true);
+        }
+
+        private string PrintItems(bool any)
+        {
+            if (!any) throw new C64SyntaxException();
             var items = new List<string>();
             int last = 2;
             while (!AtEnd)
@@ -484,14 +530,39 @@ public static class C64Dialect
                 if (items.Count == 0) items.Add("\"\",2");
                 else items[^1] = items[^1][..^2] + ",2";
             }
-            return "C64 Print " + string.Join(",", items);
+            return string.Join(",", items);
+        }
+
+        // OPEN 1,8,2,"NAME,S,R": up to n expressions, split at commas
+        private List<string> Args3Plus(int n)
+        {
+            var a = new List<string> { Expr() };
+            while (a.Count < n && Accept(",")) a.Add(Expr());
+            return a;
+        }
+
+        // INPUT#1,a,b$: the things of a line of the file, without a prompt
+        private string FileInput(string lf)
+        {
+            var targets = new List<string> { Target() };
+            while (Accept(",")) targets.Add(Target());
+            var kinds = string.Concat(targets.Select(t => t.EndsWith('$') || t.Contains("$(") ? "S" : "N"));
+            var o = new List<string> { $"C64 Inputf {lf},\"{kinds}\"" };
+            for (int i = 0; i < targets.Count; i++)
+                o.Add(kinds[i] == 'S' ? $"{targets[i]}=C64_IN$({i},{targets[i]})" : $"{targets[i]}=C64_IN({i},{targets[i]})");
+            return string.Join(" : ", o);
         }
 
         // INPUT "prompt";a,b$: the line is read once, then each variable takes its part (or keeps its
         // value when nothing was typed)
         private string Input()
         {
-            if (At("#")) { Note("files and the disk drive"); Skip(); return ""; }
+            if (Accept("#"))
+            {
+                var lf = Expr();
+                Expect(",");
+                return FileInput(lf);
+            }
             string prompt = "\"\"";
             if (Peek.Kind == K.Str)
             {
@@ -507,13 +578,17 @@ public static class C64Dialect
             return string.Join(" : ", o);
         }
 
-        private string Get()
+        // GET A$ from the keyboard, GET#1,A$ from a file
+        private string Get(string? lf)
         {
             var o = new List<string>();
             do
             {
                 var t = Target();
-                o.Add(t.EndsWith('$') || t.Contains("$(") ? $"{t}=C64_GET$(0)" : $"{t}=C64_GETN(0)");
+                bool text = t.EndsWith('$') || t.Contains("$(");
+                o.Add(lf == null
+                    ? (text ? $"{t}=C64_GET$(0)" : $"{t}=C64_GETN(0)")
+                    : (text ? $"{t}=C64_GETF$({lf})" : $"{t}=C64_GETFN({lf})"));
             } while (Accept(","));
             return string.Join(" : ", o);
         }

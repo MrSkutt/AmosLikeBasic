@@ -10,6 +10,15 @@ namespace AmosLikeBasic;
 
 // C64 mode: the commands and functions C64Dialect makes ("C64 Print", "C64 Poke", C64_PEEK ...),
 // carried out on C64Machine. See C64Dialect.cs and C64Machine.cs.
+// LOAD of a BASIC program in a program: the runner starts it in place of the one running, on the
+// same C64 and with the variables
+public sealed class C64ChainException(string program, C64Machine machine) : Exception("LOAD")
+{
+    public string Program { get; } = program;
+    public C64Machine Machine { get; } = machine;
+    public Dictionary<string, object>? Variables { get; set; }
+}
+
 public static partial class AmosRunner
 {
     // The C64's BASIC is slow: a statement takes about a thousandth of a second, and a frame goes by
@@ -83,7 +92,14 @@ public static partial class AmosRunner
             ["C64_USR"] = new(1, 1, (a, _) => N(a[0])),
             ["C64_TI"] = new(1, 1, (_, _) => (double)C64.Jiffies),
             ["C64_TI$"] = new(1, 1, (_, _) => C64.TimeText),
-            ["C64_ST"] = new(1, 1, (_, _) => 0.0),
+            ["C64_ST"] = new(1, 1, (_, _) => (double)C64.Files.Status),
+            // GET#: the next byte of a file ("" for a 0 byte and at its end, as on the C64)
+            ["C64_GETF$"] = new(1, 1, (a, _) => { int b = C64.Files.Read((int)N(a[0])); return b <= 0 ? "" : ((char)b).ToString(); }),
+            ["C64_GETFN"] = new(1, 1, (a, _) =>
+            {
+                int b = C64.Files.Read((int)N(a[0]));
+                return b is >= '0' and <= '9' ? (double)(b - '0') : b is <= 0 or 13 or 32 or ',' or ':' ? 0.0 : throw new Exception("?SYNTAX  ERROR");
+            }),
             ["C64_ON"] = new(1, 1, (a, _) =>
             {
                 double v = Math.Floor(N(a[0]));
@@ -119,6 +135,7 @@ public static partial class AmosRunner
     private static void C64Start(AmosMachine amos, AmosGraphics graphics, string program)
     {
         // The program in memory from $0801 as the C64 keeps it, for programs that read themselves
+        amos.C64!.ProgramText = program;
         try { amos.C64!.Load(C64Basic.Encode(program), basic: true); }
         catch (Exception) { /* a program too big for memory still runs */ }
         var s = amos.Open(0, C64Machine.Width, C64Machine.Height, 16, false);
@@ -154,31 +171,68 @@ public static partial class AmosRunner
         {
             case "C64PRINT":
             {
-                int chars = 0;
-                for (int i = 0; i + 1 < parts.Count; i += 2)
-                {
-                    var v = val(i);
-                    int sep = I(i + 1);
-                    if (v is string s)
-                    {
-                        foreach (var ch in s)
-                        {
-                            if (ch >= '' && ch < '') { for (int k = ch - 0xF100 - c64.Column; k > 0; k--) c64.Out(29); continue; }
-                            if (ch >= '' && ch < '') { for (int k = ch - 0xF200; k > 0; k--) c64.Out(29); continue; }
-                            c64.Out(C64Machine.ToPetscii(ch));
-                        }
-                        chars += s.Length;
-                    }
-                    else if (v != null)
-                    {
-                        var t = C64Machine.Format(Num(v)) + " ";
-                        c64.Print(t);
-                        chars += t.Length;
-                    }
-                    if (sep == 1) for (int k = 10 - c64.Column % 10; k > 0; k--) c64.Out(29);
-                    else if (sep == 2) c64.Out(13);
-                }
+                // After CMD n, PRINT writes to file n
+                int chars = c64.Files.Cmd >= 0
+                    ? C64PrintToFile(c64, c64.Files.Cmd, parts, val, 0)
+                    : C64PrintItems(c64, parts, val, 0, c64.Out, () => c64.Column);
                 await Time(chars * 60);
+                break;
+            }
+            case "C64PRINTF":
+            {
+                int lf = I(0);
+                if (c64.Files.Cmd == lf) c64.Files.Cmd = -1;   // PRINT# n ends CMD n
+                C64PrintToFile(c64, lf, parts, val, 1);
+                break;
+            }
+            case "C64INPUTF":
+            {
+                // INPUT#: the things of a line of the file; a number that is not one is an error
+                var kinds = S(1);
+                var fields = c64.Files.ReadFields(I(0), kinds.Length);
+                var items = new List<object?>();
+                for (int i = 0; i < Math.Min(fields.Count, kinds.Length); i++)
+                {
+                    if (kinds[i] == 'S') items.Add(fields[i]);
+                    else items.Add(C64Machine.InputNumber(fields[i]) is { } n ? n : throw new Exception("?FILE DATA  ERROR"));
+                }
+                c64.InputItems = items;
+                await Time(200 * (fields.Sum(f => f.Length) + 1));
+                break;
+            }
+            case "C64OPEN":
+                c64.Files.Open(I(0), I(1), Math.Max(0, I(2)), S(3));
+                break;
+            case "C64CLOSE":
+                c64.Files.Close(I(0));
+                break;
+            case "C64CMD":
+                if (!c64.Files.IsOpen(I(0))) throw new Exception("?FILE NOT OPEN  ERROR");
+                c64.Files.Cmd = I(0);
+                break;
+            case "C64LOAD":
+            {
+                // LOAD in a program: a BASIC program takes the place of this one and runs, with the
+                // variables kept; anything else goes into memory, and the program starts again
+                var name = S(0);
+                int device = I(1), sa = I(2);
+                var bytes = c64.Files.Load(name, device) ?? throw new Exception("?FILE NOT FOUND  ERROR");
+                if (bytes.Length < 2) throw new Exception("?LOAD  ERROR");
+                int address = bytes[0] | bytes[1] << 8;
+                if (C64Basic.IsProgram(bytes) && (sa == 0 || address == 0x0801))
+                    throw new C64ChainException(C64Dialect.Marker + "\n" + C64Basic.Decode(bytes), c64);
+                if (sa == 0) { bytes[0] = 0x01; bytes[1] = 0x08; }
+                c64.Load(bytes);
+                break;
+            }
+            case "C64SAVE":
+                c64.Files.Save(S(0), I(1), C64Basic.Encode(c64.ProgramText));
+                break;
+            case "C64VERIFY":
+            {
+                var bytes = c64.Files.Load(S(0), I(1)) ?? throw new Exception("?FILE NOT FOUND  ERROR");
+                var mine = C64Basic.Encode(c64.ProgramText);
+                if (!bytes.AsSpan(2).SequenceEqual(mine.AsSpan(2))) throw new Exception("?VERIFY  ERROR");
                 break;
             }
             case "C64INPUT":
@@ -218,10 +272,12 @@ public static partial class AmosRunner
                 c64.SetTime(S(0));
                 break;
             case "C64END":
+                c64.Files.CloseAll();
                 c64.Out(13); c64.Print("READY."); c64.Out(13);
                 c64.CursorShown = true;
                 break;
             case "C64STOP":
+                c64.Files.CloseAll();
                 c64.Out(13); c64.Print("BREAK IN " + I(0)); c64.Out(13); c64.Print("READY."); c64.Out(13);
                 c64.CursorShown = true;
                 break;
@@ -241,6 +297,53 @@ public static partial class AmosRunner
             default:
                 throw new Exception($"C64 mode does not know {key}");
         }
+    }
+
+    // PRINT's things (from parts[first]), each followed by what comes after it (0: nothing, 1: a comma,
+    // 2: a new line), written with put. The characters written.
+    private static int C64PrintItems(C64Machine c64, List<string> parts, Func<int, object?> val, int first,
+        Action<int> put, Func<int> column)
+    {
+        int chars = 0;
+        for (int i = first; i + 1 < parts.Count; i += 2)
+        {
+            var v = val(i);
+            int sep = val(i + 1) is { } sv ? (int)Num(sv) : 0;
+            if (v is string s)
+            {
+                foreach (var ch in s)
+                {
+                    if (ch >= '\uF100' && ch < '\uF200') { for (int k = ch - 0xF100 - column(); k > 0; k--) put(29); continue; }
+                    if (ch >= '\uF200' && ch < '\uF300') { for (int k = ch - 0xF200; k > 0; k--) put(29); continue; }
+                    put(C64Machine.ToPetscii(ch));
+                }
+                chars += s.Length;
+            }
+            else if (v != null)
+            {
+                var t = C64Machine.Format(Num(v)) + " ";
+                foreach (var ch in t) put(ch);
+                chars += t.Length;
+            }
+            if (sep == 1) for (int k = 10 - column() % 10; k > 0; k--) put(29);
+            else if (sep == 2) put(13);
+        }
+        return chars;
+    }
+
+    // PRINT# (and PRINT after CMD): the same into a file, where the cursor's moves are spaces
+    private static int C64PrintToFile(C64Machine c64, int lf, List<string> parts, Func<int, object?> val, int first)
+    {
+        var bytes = new List<byte>();
+        int col = c64.Files.Column(lf);
+        int chars = C64PrintItems(c64, parts, val, first, b =>
+        {
+            if (b == 29) b = 32;
+            bytes.Add((byte)b);
+            col = b == 13 ? 0 : col + 1;
+        }, () => col);
+        c64.Files.Write(lf, bytes);
+        return chars;
     }
 
     // INPUT: the prompt and "? ", then a line typed on the C64's screen; numbers that are not numbers

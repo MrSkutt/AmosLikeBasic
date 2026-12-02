@@ -430,6 +430,7 @@ public static partial class AmosRunner
         return res;
     }
     
+
     public static async Task ExecuteAsync(
         string programText, 
         Func<string, Task> appendLineAsync, 
@@ -443,10 +444,42 @@ public static partial class AmosRunner
         Action<Dictionary<string, object>> onVariablesChanged,
         Func<int, Task> waitForStep, 
         Func<Task<string>> getConsoleInputAsync,
-        DebugVariables? debugVariables = null) 
+        DebugVariables? debugVariables = null)
+    {
+        // C64 mode: a LOAD in the program asks for another program to run in its place (C64ChainException)
+        C64ChainException? chained = null;
+        while (true)
+        {
+            var next = new C64ChainException?[1];
+            await ExecuteOnceAsync(programText, appendLineAsync, clearAsync, graphics, onGraphicsChanged, getInkey,
+                isKeyDown, audioEngine, token, onVariablesChanged, waitForStep, getConsoleInputAsync, debugVariables, chained, next);
+            if (next[0] == null || token.IsCancellationRequested) return;
+            chained = next[0];
+            programText = chained!.Program;
+        }
+    }
+
+    private static async Task ExecuteOnceAsync(
+        string programText, 
+        Func<string, Task> appendLineAsync, 
+        Func<Task> clearAsync, 
+        AmosGraphics graphics, 
+        Action onGraphicsChanged, 
+        Func<string> getInkey, 
+        Func<string, bool> isKeyDown, 
+        AudioEngine? audioEngine, 
+        CancellationToken token,
+        Action<Dictionary<string, object>> onVariablesChanged,
+        Func<int, Task> waitForStep, 
+        Func<Task<string>> getConsoleInputAsync,
+        DebugVariables? debugVariables,
+        C64ChainException? chained,
+        C64ChainException?[] chainTo) 
     {
         var animationManager = new AnimationManager();
         var vars = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        // A program LOADed by the one before keeps its variables, as on the C64
+        if (chained?.Variables != null) foreach (var (k, v) in chained.Variables) vars[k] = v;
         long lastVarUpdateTime = long.MinValue / 2;
         const long updateIntervalMs = 500;
         var constants = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // names made with CONST
@@ -529,13 +562,15 @@ public static partial class AmosRunner
             if (c64Warnings != null)
             {
                 EnsureC64Builtins();
-                Amos.C64 = new C64Machine();
+                Amos.C64 = chained?.Machine ?? new C64Machine();
                 C64Start(Amos, graphics, c64Text);
                 foreach (var w in c64Warnings) await appendLineAsync(w);
                 var c64 = Amos.C64;
+                c64.Files.Printer = line => _ = appendLineAsync("PRINTER: " + line);
                 token.Register(() =>
                 {
                     c64.SysStop();
+                    c64.Files.CloseAll();
                     if (c64.Sound is { } snd) { snd.Background = null; snd.Silence(); ChiptuneSynth.PlayChipMusic(null); }
                 });
             }
@@ -4722,6 +4757,13 @@ public static partial class AmosRunner
                 }
                 catch (Exception ex)
                 {
+                    // C64 mode: LOAD "PROGRAM",8 runs another program in this one's place
+                    if (ex is C64ChainException chain)
+                    {
+                        chain.Variables = new Dictionary<string, object>(vars, StringComparer.OrdinalIgnoreCase);
+                        chainTo[0] = chain;
+                        return;
+                    }
                     // The program was stopped (STOP, a new run, the window closed): end quietly, also
                     // under ON ERROR RESUME NEXT
                     if (ex is OperationCanceledException && token.IsCancellationRequested) return;
