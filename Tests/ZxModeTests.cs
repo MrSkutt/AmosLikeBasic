@@ -380,4 +380,78 @@ public class ZxModeTests
         }
         finally { ResourceLoader.ProjectFolder = old; Directory.Delete(dir, true); }
     }
+
+    [AvaloniaFact]
+    public void USR_runs_machine_code_and_gives_BC()
+    {
+        // LD BC,1234 : LD A,"H" : RST 16 : LD A,"i" : RST 16 : LD A,2 : OUT (254),A : RET
+        var (r, v) = Zx("""
+            10 FOR i=0 TO 14: READ b: POKE 32768+i,b: NEXT i
+            20 DATA 1,210,4,62,72,215,62,105,215,62,2,211,254,201,0
+            30 PRINT AT 0,0;: LET x=USR 32768: PRINT AT 2,0;x
+            """);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.Equal(1234, V(v, "X"));
+        Assert.Equal("Hi", Row(0));
+        Assert.Equal("1234", Row(2));
+        Assert.Equal(2, Machine.Border);
+    }
+
+    [AvaloniaFact]
+    public void An_IM2_routine_goes_on_while_BASIC_runs()
+    {
+        // At 32768: DI, I = FEh, IM 2, EI, RET. The table at FE00h points to FDFDh, which jumps to
+        // 33000: there the byte at 40000 counts the interrupts
+        var (r, v) = Zx("""
+            10 FOR i=65024 TO 65280: POKE i,253: NEXT i
+            20 POKE 65021,195: POKE 65022,232: POKE 65023,128
+            30 FOR i=0 TO 7: READ b: POKE 32768+i,b: NEXT i
+            40 FOR i=0 TO 11: READ b: POKE 33000+i,b: NEXT i
+            50 DATA 243,62,254,237,71,237,94,251
+            60 DATA 245,58,64,156,60,50,64,156,241,251,237,77
+            70 POKE 40000,0: RANDOMIZE USR 32768: PAUSE 50: LET n=PEEK 40000
+            """, 8);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.InRange(V(v, "N"), 45, 56);
+    }
+
+    [AvaloniaFact]
+    public void Machine_code_that_never_returns_runs_a_frame_at_a_time()
+    {
+        // A loop that turns the border round: LD A,0 / loop: OUT (254),A : INC A : AND 7 : HALT : JR loop
+        var (r, _) = Zx("""
+            10 FOR i=0 TO 9: READ b: POKE 32768+i,b: NEXT i
+            20 DATA 62,0,211,254,60,230,7,118,24,248
+            30 RANDOMIZE USR 32768
+            """, 2);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.False(r.Completed);
+        Assert.InRange(Machine.Frames, 40, 200);
+    }
+
+    [AvaloniaFact]
+    public void FOR_with_STEP_0_loops_until_the_program_leaves_it()
+    {
+        var (r, v) = Zx("""
+            10 LET n=0: FOR x=1 TO 2 STEP 0
+            20 LET n=n+1: IF n=5 THEN GO TO 40
+            30 NEXT x
+            40 LET m=x
+            """);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.Equal(5, V(v, "N"));
+        Assert.Equal(1, V(v, "M"));
+    }
+
+    [AvaloniaFact]
+    public void A_part_of_a_string_beside_a_string_array_of_the_same_name()
+    {
+        var (r, v) = Zx("""
+            10 LET a$="hello world": LET b$=a$( TO 5)
+            20 DIM a$(2,3,4): LET a$(1,2)="xy": LET c$=a$(1,2)
+            """);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.Equal("hello", S(v, "B$"));
+        Assert.Equal("xy  ", S(v, "C$"));
+    }
 }

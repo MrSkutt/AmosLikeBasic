@@ -76,7 +76,7 @@ Choose **Project → Import AMOS, STOS, C64 or Spectrum program...** and pick th
 - **AMOS mode** runs AMOS Professional programs: `.amos` files with their memory banks (sprites, icons, packed pictures, music), Amiga screens with their own sizes and colours, IFF pictures, AMAL animation, the copper and the mouse. Files on an Amiga disk (`.adf`) are found as `"MyDisk:gfx/title.iff"` names them.
 - **STOS mode** runs STOS BASIC from the Atari ST, on an ST's screen, with its sprites, banks and music, and machine code on a 68000 with the ST's memory map.
 - **C64 mode** runs Commodore 64 BASIC V2 as the C64 reads it, at the C64's speed: the screen and colour memory, the VIC-II's text, bitmap and sprite modes, raster splits, the SID chip, the keyboard and joysticks, `SYS` and `USR` machine code on a 6510, and the disk drive, with SEQ and REL files, direct access to blocks and `LOAD` of the next part of a program.
-- **Spectrum mode** runs ZX Spectrum BASIC as the Spectrum reads it, at its speed: the screen with its colour squares (and their clash), `PRINT` with `AT`, `TAB` and the colour codes, `PLOT`, `DRAW` and `CIRCLE`, user-defined graphics, the keyboard's half rows, `BEEP`, and tapes with `LOAD "" SCREEN$`, `CODE` and the next program. Machine code is to come.
+- **Spectrum mode** runs ZX Spectrum BASIC as the Spectrum reads it, at its speed: the screen with its colour squares (and their clash), `PRINT` with `AT`, `TAB` and the colour codes, `PLOT`, `DRAW` and `CIRCLE`, user-defined graphics, the keyboard's half rows, `BEEP`, and tapes with `LOAD "" SCREEN$`, `CODE` and the next program, and `USR` machine code on a Z80 with its interrupts.
 
 | AMOS mode | STOS mode |
 |---|---|
@@ -139,7 +139,7 @@ The tests run headless, without opening any windows. There are about 720 of them
 - sound effects use channels 5 – 8 and give them back;
 - the tracker editor responds to its keys (notes, effects, transpose, copy and paste, undo);
 - the drawing tools, the sprite sheet guess, the folders and the variable watch work;
-- AMOS, STOS, C64 and Spectrum programs are read, translated and run as on their machines: their files, banks and disk images, screens, sprites and sound, and machine code on the 68000 and the 6510;
+- AMOS, STOS, C64 and Spectrum programs are read, translated and run as on their machines: their files, banks and disk images, screens, sprites and sound, and machine code on the 68000, the 6510 and the Z80;
 - YM, SNDH and SID files play, and convert to tracker songs.
 
 They run on GitHub for every push and pull request.
@@ -172,14 +172,14 @@ To build the same zip files on your own Mac, run `python3 Tools/build_release.py
 | Path | Contents |
 |---|---|
 | `AmosLikeBasic.csproj` (this folder) | The IDE: editor, interpreter, graphics, editors |
-| `AmosLikeBasic.Core/` | The engine shared with the tracker: the synth (`ChiptuneSynth*.cs`), tracker songs (`Tracker.cs`), samples, the YM2149, the SID chip, the 68000 and 6510 CPUs, the MOD, XM, YM, SNDH and SID readers, the old machines' file formats and disk images (`.amos`, banks, IFF, `.adf`, `.st`, `.prg`, `.d64`), and the working folders, file finding, settings and sound output |
+| `AmosLikeBasic.Core/` | The engine shared with the tracker: the synth (`ChiptuneSynth*.cs`), tracker songs (`Tracker.cs`), samples, the YM2149, the SID chip, the 68000, 6510 and Z80 CPUs, the MOD, XM, YM, SNDH and SID readers, the old machines' file formats and disk images (`.amos`, banks, IFF, `.adf`, `.st`, `.prg`, `.d64`, `.tap`, `.tzx`), and the working folders, file finding, settings and sound output |
 | `AmosLikeBasic.Tracker/` | The tracker's windows and controls (`TrackerWindow`, `PatternView`, the instrument page, library and YM browser) and the AMOS look (`AmosStyles.axaml`, themes) |
 | `AmosTracker/` | AMOS Tracker, the tracker as an app of its own |
 | `AmosRunner.cs`, `AmosRunner.Compiled.cs` | The BASIC interpreter, and its expression compiler |
 | `AmosDialect.cs`, `AmosMachine*.cs`, `AmosRunner.AmosMode.cs`, `AmosAmal.cs` | AMOS mode: AMOS Professional's rules, the Amiga's screens, AMAL and the copper |
 | `StosDialect.cs`, `StosMachine.cs`, `AmosRunner.StosMode.cs` | STOS mode: STOS BASIC on AMOS mode, and the ST's memory for machine code |
 | `C64Dialect.cs`, `C64Machine.cs`, `C64Files.cs`, `AmosRunner.C64Mode.cs` | C64 mode: C64 BASIC V2, the C64's memory, VIC-II and 6510, and its files and disk drive |
-| `ZxDialect.cs`, `ZxMachine.cs`, `AmosRunner.ZxMode.cs` | Spectrum mode: ZX Spectrum BASIC, the Spectrum's memory, screen, keyboard and beeper (tapes and tokens in `AmosLikeBasic.Core/ZxBasic.cs`) |
+| `ZxDialect.cs`, `ZxMachine.cs`, `ZxMachine.Z80.cs`, `AmosRunner.ZxMode.cs` | Spectrum mode: ZX Spectrum BASIC, the Spectrum's memory, screen, keyboard and beeper, and USR on the Z80 (tapes and tokens in `AmosLikeBasic.Core/ZxBasic.cs`, the CPU in `AmosLikeBasic.Core/Z80.cs`) |
 | `AmosGraphics.cs` | Screens, layers, sprites, fonts, raster bars, effects and GPU rendering |
 | `Shaders.cs` | SkSL shaders for raster bars, weather and full-screen effects |
 | `DisplayClock.cs` | `WAIT VBL`: frames in step with the screen's refreshes |

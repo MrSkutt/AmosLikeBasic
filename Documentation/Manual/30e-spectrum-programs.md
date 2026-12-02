@@ -73,12 +73,13 @@ On top of that:
 - **Speed.** Spectrum mode runs about as fast as BASIC on the Spectrum: `FOR k=1 TO 1000: NEXT k` takes four and a half seconds.
 - **Tapes.** `LOAD "" SCREEN$` and `LOAD "name" CODE` read the next blocks from the program's tape, `LOAD ""` runs the next program on it in place of this one, and `SAVE "name"` writes the program as `name.tap` in the project's folder.
 - `LPRINT` writes in the log.
+- **Machine code.** `USR 32768` (in `RANDOMIZE USR`, `PRINT USR` or `LET x=USR`) runs machine code on an emulated Z80 with the Spectrum's memory, until it returns to BASIC with its value in BC. Code that never returns, a whole game, runs a frame at a time as on the Spectrum, with the interrupt fifty times a second (`IM 1`, or `IM 2` through the table that I points to). It reads the keyboard and the Kempston joystick with `IN`, and changes the border and moves the loudspeaker with `OUT`, so beeper music plays. An `IM 2` routine still running when the code returns, music most often, goes on while BASIC runs. `CLEAR n` sets RAMTOP, and `LOAD "" CODE` puts the code where it goes. The Spectrum's ROM cannot come with AMOS Like Basic, so the routines machine code calls most are done by Spectrum mode itself: printing with `RST 16` and `PR-STRING`, `CLS`, `BEEPER`, `CHAN-OPEN`, `WAIT-KEY`, `BREAK-KEY`, `KEY-SCAN`, `PLOT`, the error reports of `RST 8`, and `LD-BYTES`, which loads the next block from the program's tape, so custom loaders written in BASIC and machine code work.
 
 ## What does not work yet
 
 Some programs use parts of the Spectrum that Spectrum mode does not have yet. Their commands are left out, and when the program starts the log says which and on which lines:
 
-- machine code: `USR` with a number, `RANDOMIZE USR` (a Z80 processor is to come);
+- machine code that uses routines of the ROM other than the ones above, such as the calculator (`RST 40`), or that reads BASIC's own lines;
 - the Spectrum 128's `PLAY`, its sound chip and its memory banks;
 - Microdrives and the commands for them (`CAT`, `FORMAT`, `MOVE`, `ERASE`, `OPEN #`, `CLOSE #`), `MERGE`, `VERIFY`, and `LOAD` and `SAVE` of `DATA`;
 - expressions in `DATA` that are not numbers or strings.

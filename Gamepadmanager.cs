@@ -16,7 +16,7 @@ public static class GamepadManager
     private static readonly bool[]   _buttonState  = new bool[4 * 16];
     private static readonly IntPtr[] _controllers  = new IntPtr[4];
     private static bool              _initialized  = false;
-    private static bool              _running      = false;
+    private static volatile bool     _running      = false;
     private static Thread?           _pollThread   = null;
     private static readonly float[]  _axisState   = new float[4 * 6];
 
@@ -109,7 +109,15 @@ public static class GamepadManager
         _running     = false;
         _initialized = false;
 
-        _pollThread?.Join(500);
+        // SDL must not be shut while the poll thread is in one of its calls: that can hang SDL_Quit
+        // for good (a busy program can keep the thread from seeing _running for a while). If it
+        // has not ended, SDL is left as it is; the next Start's SDL_Init only counts up
+        if (_pollThread != null && !_pollThread.Join(5000))
+        {
+            _pollThread = null;
+            Debug.WriteLine("[GamepadManager] Poll thread still running, SDL left open");
+            return;
+        }
         _pollThread = null;
 
         for (int i = 0; i < 4; i++)

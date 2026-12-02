@@ -14,7 +14,7 @@ namespace AmosLikeBasic;
 // keyboard as its eight half rows; and the border. The ROM is a stand-in: the character set at 15616
 // is drawn for AMOS Like Basic in the Spectrum's style (the Spectrum's own is Amstrad's), and there is
 // no code in it.
-public sealed class ZxMachine
+public sealed partial class ZxMachine : IZ80Bus
 {
     public const int FrameStates = 69888, LineStates = 224, Lines = 312;
     public const double Clock = 3_500_000;
@@ -599,6 +599,7 @@ public sealed class ZxMachine
         f = (f + 1) & 0xFFFFFF;
         Ram[FramesVar] = (byte)f; Ram[FramesVar + 1] = (byte)(f >> 8); Ram[FramesVar + 2] = (byte)(f >> 16);
         ScanKeys(keyDown);
+        Background();
     }
 
     // The picture: the border, and the screen from its memory (FLASH swaps ink and paper every 16 frames)

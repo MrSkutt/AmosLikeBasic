@@ -242,6 +242,7 @@ public static class ZxDialect
         private readonly Dictionary<string, int> _strArrays = new();
         private List<Tok> _t = new();
         private int _p;
+        private List<string> _usr = new();   // the USR calls of the statement being read
 
         private void Note(string what)
         {
@@ -323,10 +324,15 @@ public static class ZxDialect
                 if (Accept(":")) continue;
                 int start = _p;
                 string s;
+                var outer = _usr;
+                _usr = new List<string>();
                 try { s = Statement(); }
                 catch (ZxSyntax) { s = "ZX Syntax"; while (Peek.Kind != K.End) _p++; }
+                if (_usr.Count > 0)
+                    s = string.Join(" : ", _usr.Select((u, k) => $"ZX Usr {k},{u}")) + (s.Length > 0 ? " : " + s : "");
+                _usr = outer;
                 if (s.Length > 0) o.Add(s);
-                if (s.StartsWith("If ", StringComparison.Ordinal)) break;
+                if (s.StartsWith("If ", StringComparison.Ordinal) || s.Contains(" : If ", StringComparison.Ordinal)) break;
                 if (!AtEnd)
                 {
                     o.Add("ZX Syntax");
@@ -411,7 +417,7 @@ public static class ZxDialect
                 case "POKE": { var a = Num(); Expect(","); return $"ZX Poke {a},{Num()}"; }
                 case "OUT": { var a = Num(); Expect(","); return $"ZX Out {a},{Num()}"; }
                 case "RANDOMIZE": return "ZX Randomize " + (AtEnd ? "0" : Num());
-                case "CLEAR": if (!AtEnd) Num(); return "ZX Clear";
+                case "CLEAR": return "ZX Clear " + (AtEnd ? "-1" : Num());
                 case "COPY": return "";
                 case "PLOT": { var c = Colours(); var x = Num(); Expect(","); return $"ZX Plot {c},{x},{Num()}"; }
                 case "DRAW":
@@ -582,6 +588,15 @@ public static class ZxDialect
             return new Place(name, index, from, to, slice);
         }
 
+        // Whether the parenthesis at the cursor holds a part of a string ((TO 5), (2 TO 5)) rather than an index
+        private bool SliceAfterParen()
+        {
+            int save = _p;
+            _p++;
+            try { return At("TO") || PeekSlice(); }
+            finally { _p = save; }
+        }
+
         // Whether the expression at the cursor is followed by TO (a part of a string)
         private bool PeekSlice()
         {
@@ -629,7 +644,7 @@ public static class ZxDialect
                 if (p.Index.Count == 0) return $"{Var(p.Name)}={value}";
                 return $"{ArrayVar(p.Name)}({string.Join(",", p.Index)})={value}";
             }
-            if (_strArrays.TryGetValue(p.Name, out int dims) && !(dims > 1 && p.Index.Count == 0 && !p.Slice))
+            if (_strArrays.TryGetValue(p.Name, out int dims) && !(dims > 1 && p.Index.Count == 0))
             {
                 // A string array: its strings are as long as its last size, filled out with spaces
                 var len = LenVar(p.Name);
@@ -871,8 +886,11 @@ public static class ZxDialect
                         {
                             var e = Operand();
                             if (e.IsString) return new E($"ZX_USRS({e.Text})", false);
-                            Note("USR (machine code)");
-                            return new E($"ZX_USR({e.Text})", false);
+                            // Machine code runs before the statement, a frame at a time ("ZX Usr"), and
+                            // the statement gets its value
+                            int k = _usr.Count;
+                            _usr.Add(e.Text);
+                            return new E($"ZX_USRV({k})", false);
                         }
                     }
                     if (Functions.TryGetValue(t.Text, out var f))
@@ -914,7 +932,7 @@ public static class ZxDialect
             }
             // a$ without an index where the array a$ needs one is the string a$ (a program may have
             // both, one at a time, as the Spectrum lets it)
-            if (_strArrays.TryGetValue(name, out int dims) && (dims == 1 || At("(")))
+            if (_strArrays.TryGetValue(name, out int dims) && (dims == 1 || At("(") && !(dims > 1 && SliceAfterParen())))
             {
                 int elementIndexes = dims - 1;
                 var index = new List<string>();

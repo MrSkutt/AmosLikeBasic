@@ -206,13 +206,14 @@ public static partial class AmosRunner
         double start = eval(rhs[..toIdx].Trim());
         double end = eval(stIdx < 0 ? rest : rest[..stIdx].Trim());
         double step = stIdx < 0 ? 1 : eval(rest[(stIdx + 4)..].Trim());
-        if (step == 0) throw new Exception($"FOR with STEP 0 never ends, at line {ln}");
+        // (Spectrum mode lets it: FOR x=1 TO 2 STEP 0 is how its programs loop for ever)
+        if (step == 0 && Amos?.Zx == null) throw new Exception($"FOR with STEP 0 never ends, at line {ln}");
         return (name, start, end, step);
     }
 
     // Has the loop variable gone past the end? A small margin, so that 0.1 steps do not miss the end
     private static bool ForDone(double value, double end, double step) =>
-        step > 0 ? value > end + 0.000001 : value < end - 0.000001;
+        step >= 0 ? value > end + 0.000001 : value < end - 0.000001;
     private sealed class WhileFrame
     {
         public required int WhilePc;     // Program counter for the WHILE line

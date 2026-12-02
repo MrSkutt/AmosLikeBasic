@@ -60,7 +60,8 @@ public static partial class AmosRunner
             ["ZX_ABS"] = new(1, 1, (a, _) => Math.Abs(N(a[0]))),
             ["ZX_PEEK"] = new(1, 1, (a, _) => (double)Zx.Peek(Int(a[0], 0, 65535))),
             ["ZX_IN"] = new(1, 1, (a, _) => (double)Zx.In(Int(a[0], 0, 65535))),
-            ["ZX_USR"] = new(1, 1, (a, _) => { Int(a[0], 0, 65535); return 0.0; }),
+            // USR n's value: the machine code ran just before the statement ("ZX Usr")
+            ["ZX_USRV"] = new(1, 1, (a, _) => (double)Zx.UsrResults[Int(a[0], 0, 7)]),
             // USR "a": where the user-defined graphic a is
             ["ZX_USRS"] = new(1, 1, (a, _) =>
             {
@@ -425,7 +426,29 @@ public static partial class AmosRunner
             case "ZXSYNTAX":
                 throw new ZxError('C');
             case "ZXCLEAR":
+            {
+                // CLEAR n: RAMTOP, under which the stack (and USR's code) goes
+                int n = I(0);
+                if (n >= 0)
+                {
+                    if (n < 23821 || n > 65535) throw new ZxError('M');
+                    zx.Poke16(ZxMachine.RamTop, n);
+                }
                 break;
+            }
+            case "ZXUSR":
+            {
+                // USR n: the machine code runs, a frame at a time, until it returns to BASIC
+                int k = I(0), address = I(1);
+                zx.UsrStart(address);
+                try
+                {
+                    while (!zx.UsrFrame()) await AmosFrameAsync(graphics, onGraphicsChanged, token);
+                }
+                catch (Exception) { zx.UsrStop(); throw; }
+                zx.UsrResults[k] = zx.UsrValue;
+                break;
+            }
             case "ZXSAVE":
             {
                 var name = S(0);

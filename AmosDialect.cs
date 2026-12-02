@@ -87,7 +87,7 @@ public static class AmosDialect
         // Spectrum mode's own (ZxDialect, AmosRunner.ZxMode.cs)
         "zx print", "zx inputstart", "zx inputshow", "zx inputend", "zx input", "zx cls", "zx colour", "zx border",
         "zx plot", "zx draw", "zx circle", "zx beep", "zx pause", "zx poke", "zx out", "zx randomize", "zx stop",
-        "zx end", "zx syntax", "zx clear", "zx save", "zx tape", "zx load", "zx vars",
+        "zx end", "zx syntax", "zx clear", "zx save", "zx tape", "zx load", "zx vars", "zx usr",
     ];
 
     private static readonly (string Phrase, int Kind)[] AllKeywords =
