@@ -1144,11 +1144,12 @@ public partial class MainWindow : Window
         ("AMOS", "AMOS MODE", AmosDialect.Marker + ": this program follows AMOS Professional's rules", Color.FromRgb(0xB0, 0x30, 0x30)),
         ("STOS", "STOS MODE", StosDialect.Marker + ": this program follows STOS BASIC's rules", Color.FromRgb(0x1E, 0x5A, 0xA8)),
         ("C64", "C64 MODE", C64Dialect.Marker + ": this program follows Commodore 64 BASIC's rules", Color.FromRgb(0x4A, 0x40, 0xB0)),
+        ("ZX", "SPECTRUM MODE", ZxDialect.Marker + ": this program follows ZX Spectrum BASIC's rules", Color.FromRgb(0x10, 0x10, 0x10)),
     };
 
     // The mode the first line of text asks for, or null when it has no mode line
     private static string? ModeOf(string text) =>
-        C64Dialect.IsC64(text) ? "C64" : StosDialect.IsStos(text) ? "STOS" : AmosDialect.IsAmos(text) ? "AMOS" : null;
+        ZxDialect.IsZx(text) ? "ZX" : C64Dialect.IsC64(text) ? "C64" : StosDialect.IsStos(text) ? "STOS" : AmosDialect.IsAmos(text) ? "AMOS" : null;
 
     // A new program in the editor (new, opened, imported): its own first line decides
     private void ResetMode()
@@ -1237,6 +1238,7 @@ public partial class MainWindow : Window
             "amos" => AmosDialect.Marker + ": this program follows AMOS Professional's rules\nScreen Open 0,320,256,16,Lowres\nCls 0\n",
             "stos" => StosDialect.Marker + ": this program follows STOS BASIC's rules\n10 mode 0 : key off : curs off : hide\n20 cls\n",
             "c64" => C64Dialect.Marker + ": this program follows Commodore 64 BASIC's rules\n10 PRINT \"{CLR}\"\n",
+            "zx" => ZxDialect.Marker + ": this program follows ZX Spectrum BASIC's rules\n10 BORDER 7: PAPER 7: INK 0: CLS\n20 PRINT \"Hello, Spectrum!\"\n",
             _ => "",
         };
         _currentProjectFile = null; // Reset the file reference
@@ -1349,7 +1351,7 @@ public partial class MainWindow : Window
         try
         {
             var (data, ext, notes) = AmosImport.Export(text, folder);
-            string kind = ext == ".BAS" ? "STOS" : ext == ".PRG" ? "C64" : "AMOS";
+            string kind = ext == ".BAS" ? "STOS" : ext == ".PRG" ? "C64" : ext == ".TAP" ? "Spectrum" : "AMOS";
             var baseName = _importName ?? Path.GetFileNameWithoutExtension(_currentProjectFile?.Name ?? "program");
             var path = await SaveDialog.AskPathAsync(sp, new FilePickerSaveOptions
             {
@@ -1361,7 +1363,9 @@ public partial class MainWindow : Window
             if (path == null) return;
             await File.WriteAllBytesAsync(path, data);
             foreach (var note in notes) await AppendConsoleLineAsync(note);
-            await AppendConsoleLineAsync($"Wrote {Path.GetFileName(path)} ({data.Length} bytes), a {kind} program that {kind} can load.");
+            await AppendConsoleLineAsync(kind == "Spectrum"
+                ? $"Wrote {Path.GetFileName(path)} ({data.Length} bytes), a tape a Spectrum or an emulator can LOAD \"\"."
+                : $"Wrote {Path.GetFileName(path)} ({data.Length} bytes), a {kind} program that {kind} can load.");
         }
         catch (Exception ex) { await AppendConsoleLineAsync($"ERROR exporting: {ex.Message}"); }
     }
@@ -1373,12 +1377,12 @@ public partial class MainWindow : Window
         if (sp is null) return;
         var files = await sp.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Import AMOS, STOS or C64 program",
+            Title = "Import AMOS, STOS, C64 or Spectrum program",
             AllowMultiple = false,
             SuggestedStartLocation = await Workspace.StartFolderAsync(sp, WorkspaceFolder.Projects),
             FileTypeFilter =
             [
-                new FilePickerFileType("AMOS, STOS or C64 program, or a disk") { Patterns = ["*.amos", "*.AMOS", "*.amo", "*.asc", "*.ASC", "*.txt", "*.adf", "*.ADF", "*.bas", "*.BAS", "*.st", "*.ST", "*.msa", "*.MSA", "*.prg", "*.PRG", "*.d64", "*.D64"] }
+                new FilePickerFileType("AMOS, STOS, C64 or Spectrum program, or a disk or tape") { Patterns = ["*.amos", "*.AMOS", "*.amo", "*.asc", "*.ASC", "*.txt", "*.adf", "*.ADF", "*.bas", "*.BAS", "*.st", "*.ST", "*.msa", "*.MSA", "*.prg", "*.PRG", "*.d64", "*.D64", "*.tap", "*.TAP", "*.tzx", "*.TZX"] }
             ]
         });
         var file = files.FirstOrDefault();
@@ -1431,7 +1435,7 @@ public partial class MainWindow : Window
             _breakpoints.Clear();
             Editor.TextArea.Caret.Offset = 0;
             Editor.TextArea.Caret.BringCaretToView();
-            var mode = C64Dialect.IsC64(Editor.Text) ? "C64" : StosDialect.IsStos(Editor.Text) ? "STOS" : "AMOS";
+            var mode = ZxDialect.IsZx(Editor.Text) ? "Spectrum" : C64Dialect.IsC64(Editor.Text) ? "C64" : StosDialect.IsStos(Editor.Text) ? "STOS" : "AMOS";
             await AppendConsoleLineAsync($"Imported {Path.GetFileName(path)} in {mode} mode. Save it as a project in the same folder, so that it finds its files.");
         }
         catch (Exception ex) { await AppendConsoleLineAsync($"ERROR importing: {ex.Message}"); }

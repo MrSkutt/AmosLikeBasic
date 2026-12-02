@@ -27,11 +27,13 @@ public static partial class AmosRunner
     // operation with a float in it gives a float; one with only whole numbers a whole number.
     internal static bool AmosIntegers => Amos != null;
     // C64 mode has AMOS mode's truth (-1) and bits, but its numbers all have decimals: 7 / 2 is 3.5
-    internal static bool AmosWholeDivision => Amos is { C64: null };
+    internal static bool AmosWholeDivision => Amos is { C64: null, Zx: null };
 
     internal static object AmosStore(string name, object value)
     {
         if (Amos == null || value is string || name.EndsWith('$')) return value;
+        // Spectrum mode: every variable holds any number
+        if (Amos.Zx != null) return value is float fz ? (double)fz : value;
         // C64 mode: A% holds whole numbers (as INT gives them), every other variable any number
         if (Amos.C64 != null)
         {
@@ -68,7 +70,7 @@ public static partial class AmosRunner
             ["AMOS_RND"] = new(1, 1, (a, _) => Math.Floor(_rng.NextDouble() * (Math.Max(0, Num(a[0])) + 1))),
             ["AMOS_QSIN"] = new(2, 2, (a, _) => Math.Truncate(Num(a[1]) * Math.Sin(Num(a[0]) * Math.PI / 512))),
             ["AMOS_QCOS"] = new(2, 2, (a, _) => Math.Truncate(Num(a[1]) * Math.Cos(Num(a[0]) * Math.PI / 512))),
-            ["AMOS_FLT"] = new(1, 1, (a, _) => Amos?.C64 != null ? Num(a[0]) : (object)(float)Num(a[0])),
+            ["AMOS_FLT"] = new(1, 1, (a, _) => Amos?.C64 != null || Amos?.Zx != null ? Num(a[0]) : (object)(float)Num(a[0])),
             ["AMOS_SIN"] = new(1, 1, (a, _) => (float)Math.Sin(AmosAngleIn(a[0]))),
             ["AMOS_COS"] = new(1, 1, (a, _) => (float)Math.Cos(AmosAngleIn(a[0]))),
             ["AMOS_TAN"] = new(1, 1, (a, _) => (float)Math.Tan(AmosAngleIn(a[0]))),
@@ -228,6 +230,7 @@ public static partial class AmosRunner
         amos.TickStosSprites();
         StosLinesSinceFrame = 0;
         if (amos.C64 != null) C64Present(amos, amos.C64);
+        if (amos.Zx != null) ZxPresent(amos, amos.Zx);
         if (amos.Order.Count == 0) return;
         // The game is as big as the screens shown: exactly so at the first frame, and it only grows after
         var (lw, lh) = amos.Layout(exact: amos.Frames <= 1);
@@ -284,6 +287,11 @@ public static partial class AmosRunner
         if (key.StartsWith("C64", StringComparison.Ordinal) && amos.C64 != null)
         {
             await RunC64CommandAsync(amos.C64, key, parts, Val, graphics, onGraphicsChanged, token);
+            return;
+        }
+        if (key.StartsWith("ZX", StringComparison.Ordinal) && amos.Zx != null)
+        {
+            await RunZxCommandAsync(amos.Zx, key, parts, Val, graphics, onGraphicsChanged, token, vars);
             return;
         }
         if (key.StartsWith("STOS", StringComparison.Ordinal))

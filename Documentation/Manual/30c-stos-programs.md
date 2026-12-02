@@ -6,7 +6,7 @@ To see it at work, open **STOS Colour Cycling** under **Project → Examples**: 
 
 ## Importing a program
 
-Choose **Project → Import AMOS, STOS or C64 program...** and pick the program: a `.BAS` file, as STOS saves them, or a listing as text (`.ASC`), where every line starts with its number.
+Choose **Project → Import AMOS, STOS, C64 or Spectrum program...** and pick the program: a `.BAS` file, as STOS saves them, or a listing as text (`.ASC`), where every line starts with its number.
 
 You can also pick an Atari ST disk image (`.ST` or `.MSA`). Its files are copied into a folder next to it, with the name of the disk, and if there are several programs on it you choose one. ST programs name their files from the top of the disk, such as `"\screens\title.neo"` or `"A:\music.mbk"`; STOS mode looks for them from the top of that folder, and capitals do not matter. A disk with only ready-made programs (made with the STOS compiler) has nothing to import, and the log says so.
 
@@ -24,7 +24,7 @@ That line turns STOS mode on. The editor keeps the mode even if the line is dele
 
 Save the program as a project in the same folder as the `.BAS` file, so that it finds its banks and pictures. The project keeps the program in STOS, line numbers and all, and the bar above the editor shows **STOS MODE**.
 
-To take the program back to an ST, choose **Project → Export as AMOS, STOS or C64 file...**. It is written as a `.BAS` file, as STOS saves them, with the banks of the `.BAS` file it came from. Every line needs its line number; comment lines without one are left out.
+To take the program back to an ST, choose **Project → Export as AMOS, STOS, C64 or Spectrum file...**. It is written as a `.BAS` file, as STOS saves them, with the banks of the `.BAS` file it came from. Every line needs its line number; comment lines without one are left out.
 
 You can write STOS code yourself too. Choose **Project → New → STOS program**, or start with the line above, and give every line a number:
 

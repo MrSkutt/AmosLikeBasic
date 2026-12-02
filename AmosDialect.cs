@@ -84,6 +84,10 @@ public static class AmosDialect
         // C64 mode's own (C64Dialect, AmosRunner.C64Mode.cs)
         "c64 print", "c64 input", "c64 poke", "c64 sys", "c64 wait", "c64 time", "c64 end", "c64 stop", "c64 syntax", "c64 memory",
         "c64 printf", "c64 inputf", "c64 open", "c64 close", "c64 cmd", "c64 load", "c64 save", "c64 verify",
+        // Spectrum mode's own (ZxDialect, AmosRunner.ZxMode.cs)
+        "zx print", "zx inputstart", "zx inputshow", "zx inputend", "zx input", "zx cls", "zx colour", "zx border",
+        "zx plot", "zx draw", "zx circle", "zx beep", "zx pause", "zx poke", "zx out", "zx randomize", "zx stop",
+        "zx end", "zx syntax", "zx clear", "zx save", "zx tape", "zx load", "zx vars",
     ];
 
     private static readonly (string Phrase, int Kind)[] AllKeywords =

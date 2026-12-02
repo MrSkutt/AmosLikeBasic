@@ -502,6 +502,8 @@ public static partial class AmosRunner
             }
         };
         var forStack = new Stack<ForFrame>();
+        // Spectrum mode: each FOR's loop by its variable
+        var zxLoops = new Dictionary<string, ForFrame>(StringComparer.OrdinalIgnoreCase);
         int printColumn = 0;   // where the text cursor is on its row, for PRINT A, B
         var whileStack = new Stack<WhileFrame>();
         var repeatStack = new Stack<RepeatFrame>();
@@ -526,6 +528,13 @@ public static partial class AmosRunner
         // C64 mode: a C64 BASIC program is made an AMOS one first, line for line (C64Dialect)
         List<string>? c64Warnings = null;
         string c64Text = programText;
+        // Spectrum mode: a ZX Spectrum BASIC program is made an AMOS one first, line for line (ZxDialect)
+        ZxDialect.Result? zxProgram = null;
+        if (ZxDialect.IsZx(programText))
+        {
+            zxProgram = ZxDialect.ToAmos(programText);
+            programText = zxProgram.Program;
+        }
         if (C64Dialect.IsC64(programText))
         {
             var c = C64Dialect.ToAmos(programText);
@@ -572,6 +581,19 @@ public static partial class AmosRunner
                     c64.SysStop();
                     c64.Files.CloseAll();
                     if (c64.Sound is { } snd) { snd.Background = null; snd.Silence(); ChiptuneSynth.PlayChipMusic(null); }
+                });
+            }
+            if (zxProgram != null)
+            {
+                EnsureZxBuiltins();
+                Amos.Zx = chained?.Zx ?? new ZxMachine();
+                ZxStart(Amos, graphics, c64Text, zxProgram.Lines);
+                foreach (var w in zxProgram.Warnings) await appendLineAsync(w);
+                var zx = Amos.Zx;
+                zx.Printer = line => _ = appendLineAsync("PRINTER: " + line);
+                token.Register(() =>
+                {
+                    if (zx.Sound is { } snd) { snd.Silence(); ChiptuneSynth.PlayChipMusic(null); }
                 });
             }
             foreach (var w in tr.Warnings) await appendLineAsync(w);
@@ -1414,6 +1436,19 @@ public static partial class AmosRunner
                 // C64 mode: the C64's BASIC takes its time, and a frame goes by after a fiftieth of it
                 c64Now.Cycle += C64CyclesPerStatement * Math.Max(1, preparedLine.Commands.Length);
                 if (c64Now.Cycle >= C64Machine.FrameCycles) await AmosFrameAsync(graphics, onGraphicsChanged, token);
+            }
+            else if (Amos is { Zx: { } zxNow })
+            {
+                // Spectrum mode: its BASIC is slower still; BREAK (CAPS SHIFT and SPACE, or Esc) stops it
+                zxNow.Cycle += ZxStatesPerStatement * Math.Max(1, preparedLine.Commands.Length);
+                if (zxNow.Cycle >= ZxMachine.FrameStates) await AmosFrameAsync(graphics, onGraphicsChanged, token);
+                if (zxNow.Break)
+                {
+                    ZxReport(zxNow, ZxError.Report('L'), zxNow.BasicLine(ln));
+                    await AmosFrameAsync(graphics, onGraphicsChanged, token);
+                    await appendLineAsync($"Stopped at line {ln}: {ZxError.Report('L')}");
+                    return;
+                }
             }
             else if (Amos is { Stos: true })
             {
@@ -2678,11 +2713,31 @@ public static partial class AmosRunner
                                 jumpHappened = true;
                                 break;
                             }
-                            forStack.Push(new ForFrame
+                            var frame = new ForFrame
                             {
                                 VarName = fV, EndValue = end, StepValue = step, LineAfterForPc = pc + 1,
                                 ForLineNumber = ln, NextPc = nextPc
-                            });
+                            };
+                            forStack.Push(frame);
+                            if (Amos?.Zx != null) zxLoops[fV] = frame;
+                            break;
+                        }
+                        case "NEXT" when Amos?.Zx != null:
+                        {
+                            // Spectrum mode: a loop belongs to its variable, as on the Spectrum, so NEXT v
+                            // finds it wherever the program has jumped since (and after it has ended)
+                            var name = (arg ?? "").Trim();
+                            if (!zxLoops.TryGetValue(name, out var f)) throw new ZxError('1');
+                            var cur = GetDoubleVar(f.VarName, vars, ln) + f.StepValue;
+                            setVar(f.VarName, cur);
+                            while (forStack.Count > 0 && forStack.Contains(f) && forStack.Peek() != f) forStack.Pop();
+                            if (!ForDone(cur, f.EndValue, f.StepValue))
+                            {
+                                if (!forStack.Contains(f)) forStack.Push(f);
+                                pc = f.LineAfterForPc;
+                                jumpHappened = true;
+                            }
+                            else if (forStack.Count > 0 && forStack.Peek() == f) forStack.Pop();
                             break;
                         }
                         case "NEXT":
@@ -4760,7 +4815,8 @@ public static partial class AmosRunner
                     // C64 mode: LOAD "PROGRAM",8 runs another program in this one's place
                     if (ex is C64ChainException chain)
                     {
-                        chain.Variables = new Dictionary<string, object>(vars, StringComparer.OrdinalIgnoreCase);
+                        // (the Spectrum's LOAD brings the program's own variables, so none are kept)
+                        if (chain.Zx == null) chain.Variables = new Dictionary<string, object>(vars, StringComparer.OrdinalIgnoreCase);
                         chainTo[0] = chain;
                         return;
                     }
@@ -4788,6 +4844,15 @@ public static partial class AmosRunner
                     else
                     {
                         // BREAK (the default): report and end
+                        if (Amos?.Zx is { } zxErr)
+                        {
+                            // Spectrum mode: the report in the lower screen, as the Spectrum gives it
+                            var report = ZxReportOf(ex);
+                            ZxReport(zxErr, report, zxErr.BasicLine(ln));
+                            try { await AmosFrameAsync(graphics, onGraphicsChanged, token); } catch (OperationCanceledException) { }
+                            await appendLineAsync($"Runtime Error at line {ln}: {report}");
+                            return;
+                        }
                         await appendLineAsync($"Runtime Error at line {ln}: {ex.Message}");
                         // Rethrow or return to stop completely
                         return;

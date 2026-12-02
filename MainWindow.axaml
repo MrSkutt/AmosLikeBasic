@@ -25,10 +25,11 @@
                     <MenuItem Header="AMOS program (AMOS mode)" Tag="amos" Click="NewProject_OnClick"/>
                     <MenuItem Header="STOS program (STOS mode)" Tag="stos" Click="NewProject_OnClick"/>
                     <MenuItem Header="C64 program (C64 mode)" Tag="c64" Click="NewProject_OnClick"/>
+                    <MenuItem Header="ZX Spectrum program (Spectrum mode)" Tag="zx" Click="NewProject_OnClick"/>
                 </MenuItem>
                 <MenuItem Header="Open..." Click="OpenProject_OnClick"/>
-                <MenuItem Header="Import AMOS, STOS or C64 program..." Click="ImportAmos_OnClick"/>
-                <MenuItem Header="Export as AMOS, STOS or C64 file..." Click="ExportAmos_OnClick"/>
+                <MenuItem Header="Import AMOS, STOS, C64 or Spectrum program..." Click="ImportAmos_OnClick"/>
+                <MenuItem Header="Export as AMOS, STOS, C64 or Spectrum file..." Click="ExportAmos_OnClick"/>
                 <MenuItem Header="Examples" Name="ExamplesMenuItem"/>
                 <MenuItem Header="Save" Click="SaveProject_OnClick"/>
                 <MenuItem Header="Save as..." Click="SaveAsProject_OnClick"/>

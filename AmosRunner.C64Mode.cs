@@ -11,11 +11,12 @@ namespace AmosLikeBasic;
 // C64 mode: the commands and functions C64Dialect makes ("C64 Print", "C64 Poke", C64_PEEK ...),
 // carried out on C64Machine. See C64Dialect.cs and C64Machine.cs.
 // LOAD of a BASIC program in a program: the runner starts it in place of the one running, on the
-// same C64 and with the variables
-public sealed class C64ChainException(string program, C64Machine machine) : Exception("LOAD")
+// same C64 and with the variables (or on the same Spectrum, Zx, without them)
+public sealed class C64ChainException(string program, C64Machine? machine) : Exception("LOAD")
 {
     public string Program { get; } = program;
-    public C64Machine Machine { get; } = machine;
+    public C64Machine? Machine { get; } = machine;
+    public ZxMachine? Zx { get; init; }
     public Dictionary<string, object>? Variables { get; set; }
 }
 

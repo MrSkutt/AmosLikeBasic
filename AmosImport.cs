@@ -68,6 +68,15 @@ public static class AmosImport
             notes.Add($"The banks were taken from {name}.");
             return File.ReadAllBytes(path);
         }
+        if (ZxDialect.IsZx(text))
+        {
+            int comments = text.Split('\n').Skip(1).Count(l => l.TrimStart().StartsWith('\''));
+            if (comments > 0) notes.Add($"{comments} comment line(s) without a line number were left out: the Spectrum needs a number on every line.");
+            var first = System.Text.RegularExpressions.Regex.Match(text, @"^\s*(\d+)", System.Text.RegularExpressions.RegexOptions.Multiline);
+            int start = first.Success ? int.Parse(first.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 0;
+            notes.Add("The tape starts the program when it is loaded (LOAD \"\").");
+            return (ZxBasic.WriteTape("program", text, start), ".TAP", notes);
+        }
         if (C64Dialect.IsC64(text))
         {
             int comments = text.Split('\n').Skip(1).Count(l => l.TrimStart().StartsWith('\''));
@@ -82,13 +91,17 @@ public static class AmosImport
         }
         if (AmosDialect.IsAmos(text))
             return (AmosEncoder.Encode(text, BankFile("AMOS")), ".AMOS", notes);
-        throw new InvalidOperationException("Only a program in AMOS, STOS or C64 mode can be written as an AMOS, STOS or C64 file (its first line chooses the mode).");
+        throw new InvalidOperationException("Only a program in AMOS, STOS, C64 or Spectrum mode can be written as an AMOS, STOS, C64 or Spectrum file (its first line chooses the mode).");
     }
 
     // Whether a listing is C64 BASIC rather than STOS: the C64's colour codes in braces, its chips'
     // addresses, keywords written together as the C64 lets them be; STOS's own words point the other way.
     // A listing in plain BASIC that has neither runs best in C64 mode, which has Microsoft BASIC's numbers
     // (except an .ASC file, which is what STOS saves its listings as)
+    private static int CountC64(string text) =>
+        System.Text.RegularExpressions.Regex.Matches(text, @"\{(clr|home|wht|red|grn|blu|blk|rvon|rvof|down|up|rght|left)\}|poke\s*(5[3-6]\d{3})|chr\$\(147\)|\bsys\s*\d|\bti\$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase).Count;
+
     public static bool LooksLikeC64(string text, string extension)
     {
         var o = System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Multiline;
@@ -103,11 +116,59 @@ public static class AmosImport
         return c64 >= stos;
     }
 
+    // UTF-8 with some character beyond ASCII in it, and nothing that UTF-8 would not have
+    private static bool LooksUtf8(byte[] bytes)
+    {
+        if (!bytes.Any(b => b >= 0x80)) return false;
+        try { new UTF8Encoding(false, true).GetString(bytes); return true; }
+        catch (DecoderFallbackException) { return false; }
+    }
+
+    // Whether a listing is ZX Spectrum BASIC: its own words (GO TO, BORDER, PAPER, PRINT AT ...), its
+    // graphics written as \a or \:: and its system variables
+    public static int ZxScore(string text)
+    {
+        var o = System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Multiline;
+        return System.Text.RegularExpressions.Regex.Matches(text,
+            @"\bgo\s+(to|sub)\b|\b(border|paper|bright|inverse|randomize|beep)\s+\S|\bprint\s+at\s+\d|\bink\s+\d\s*[;:]|\b(inkey\$|screen\$|attr\s*\(|point\s*\()|\bpause\s+\d|\bplot\s+\d|\bdraw\s+-?\d|\bcircle\s+\d|usr\s+""[a-u]""|\\[a-u]|\\[ '.:][ '.:]|poke\s+23\d{3}|\bbin\s+[01]+", o).Count;
+    }
+
     // notes: what the user should know, such as where the banks were saved
     public static string ReadProgram(string path, out List<string> notes)
     {
         notes = new List<string>();
         var bytes = File.ReadAllBytes(path);
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        if (ext is ".tap" or ".tzx")
+        {
+            // A Spectrum tape: its first BASIC program; the blocks after it (a picture, machine code)
+            // stay on the tape, which LOAD "" SCREEN$ and LOAD "" CODE read from as the program runs
+            var skipped = new List<string>();
+            var blocks = ZxBasic.ReadTape(bytes, skipped);
+            var programs = ZxBasic.Programs(blocks);
+            if (programs.Count == 0) throw new InvalidDataException("there is no BASIC program on the tape");
+            var head = ZxDialect.Marker + ": this program follows ZX Spectrum BASIC's rules\n";
+            int code = blocks.Count(b => b.IsHeader && b.Type == 3);
+            if (code > 0)
+            {
+                head += $"' Spectrum tape: {Path.GetFileName(path)}\n";
+                notes.Add($"The tape has {code} block(s) of bytes (a picture or machine code) after the program, which LOAD \"\" SCREEN$ and LOAD \"\" CODE read from {Path.GetFileName(path)}.");
+            }
+            // A program saved with LINE starts there when it is loaded; one saved with its variables
+            // (a game's tables, filled in before it was saved) gets them back from the tape
+            var vars = ZxBasic.Variables(programs[0].Variables);
+            if (vars.Count > 0)
+            {
+                var arrays = vars.Where(v => v.Sizes != null).Select(v => $"{v.Name}({v.Sizes!.Length})").ToList();
+                if (arrays.Count > 0) head += $"' Spectrum arrays: {string.Join(", ", arrays)}\n";
+                head += $"' Spectrum variables: {Path.GetFileName(path)}\n";
+                notes.Add($"The program was saved with {vars.Count} variable(s), which it gets back from {Path.GetFileName(path)} when it runs.");
+            }
+            if (programs[0].Start < 10000) head += $"' Spectrum start: {programs[0].Start}\n";
+            if (programs.Count > 1) notes.Add($"The tape has {programs.Count} programs; the first, {programs[0].Name}, was imported.");
+            foreach (var s in skipped.Distinct()) notes.Add($"The tape has {s}, which was not read.");
+            return head + ZxBasic.Decode(programs[0].Program).TrimEnd('\n', ' ');
+        }
         if (AmosTokenised.IsTokenised(bytes))
         {
             // AMOS's own format: the tokens become text, and the banks saved after the program
@@ -159,11 +220,14 @@ public static class AmosImport
             return C64Dialect.Marker + ": this program follows Commodore 64 BASIC's rules\n" +
                    $"' C64 memory: {Path.GetFileName(path)}\n10 sys {load}";
         }
-        // The Amiga's characters are ISO 8859-1, and its lines end with a line feed (sometimes CR)
-        var text = Encoding.Latin1.GetString(bytes).Replace("\r\n", "\n").Replace('\r', '\n').TrimEnd('\n', '\0', ' ', '\u001a');
-        if (AmosDialect.IsAmos(text) || StosDialect.IsStos(text) || C64Dialect.IsC64(text)) return text;
+        // The Amiga's characters are ISO 8859-1, and its lines end with a line feed (sometimes CR); a
+        // listing from today (with Ⓐ or £ in it) may be UTF-8
+        var text = (LooksUtf8(bytes) ? Encoding.UTF8.GetString(bytes) : Encoding.Latin1.GetString(bytes)).Replace("\r\n", "\n").Replace('\r', '\n').TrimEnd('\n', '\0', ' ', '\u001a');
+        if (AmosDialect.IsAmos(text) || StosDialect.IsStos(text) || C64Dialect.IsC64(text) || ZxDialect.IsZx(text)) return text;
         // A STOS or C64 listing has a number in front of every line
         var first = text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? "";
+        if (System.Text.RegularExpressions.Regex.IsMatch(first, @"^\d+\s?\S") && ZxScore(text) > 0 && ZxScore(text) >= 2 * Math.Max(1, CountC64(text)))
+            return ZxDialect.Marker + ": this program follows ZX Spectrum BASIC's rules\n" + text;
         if (System.Text.RegularExpressions.Regex.IsMatch(first, @"^\d+\s?\S"))
             return LooksLikeC64(text, Path.GetExtension(path))
                 ? C64Dialect.Marker + ": this program follows Commodore 64 BASIC's rules\n" + text

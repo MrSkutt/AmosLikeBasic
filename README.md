@@ -14,7 +14,7 @@ It also runs the old programs themselves. Programs written for **AMOS Profession
 
 ## Features
 
-- **AMOS, STOS and C64 programs**: import an `.amos`, a STOS `.BAS` or a C64 `.PRG` file, a listing as text, or a whole disk image (`.adf`, `.st`, `.msa`, `.d64`), and run it as it ran on its own machine. See [Old programs](#old-programs) below.
+- **AMOS, STOS, C64 and ZX Spectrum programs**: import an `.amos`, a STOS `.BAS` or a C64 `.PRG` file, a Spectrum tape (`.tap`, `.tzx`), a listing as text, or a whole disk image (`.adf`, `.st`, `.msa`, `.d64`), and run it as it ran on its own machine. See [Old programs](#old-programs) below.
 - **AMOS-style BASIC**: `GOTO`/`GOSUB`, `PROC` with `LOCAL`, `FUNCTION`, `FOR`/`WHILE`/`REPEAT`/`DO`, `SELECT CASE`, multi-dimensional arrays, `DATA`/`READ`, `CONST` and `ON ERROR`. Expressions are compiled to trees the first time they run, so game loops stay fast.
 - **Screens and layers**: multiple screens composited on the GPU, each with its own opacity, fades and SkSL shader. `WAIT VBL` follows the screen's real refreshes for smooth scrolling.
 - **CRT effect**: scanlines, a curved tube, phosphor mask, vignette and soft pixels over the whole game window, `PRINT` text included, with a settings window and ready-made looks (`SCREEN CRT`, F8).
@@ -63,7 +63,7 @@ Effects belong to the font, so they survive `FONT CLEAR`. Slow effects like blur
 
 `Projects/froghop.amosproj` is a smaller climbing game drawn entirely with code, using double buffering and sound effects made in the tracker.
 
-The `Projects/` folder contains 41 examples, which the IDE lists under **Project → Examples**, sorted into *Games*, *Graphics and effects*, *AMOS, STOS and C64 modes* and *Sound and music*. Hover over a name to see what it shows. The list is in [`Examples.cs`](Examples.cs); a test checks that it matches the files in `Projects/`, so a new example must be added there too.
+The `Projects/` folder contains 42 examples, which the IDE lists under **Project → Examples**, sorted into *Games*, *Graphics and effects*, *AMOS, STOS, C64 and Spectrum modes* and *Sound and music*. Hover over a name to see what it shows. The list is in [`Examples.cs`](Examples.cs); a test checks that it matches the files in `Projects/`, so a new example must be added there too.
 
 Put your own experiments in a `Sandbox/` folder in the project folder. It is ignored by git, so nothing there ends up on GitHub, and file paths such as `"Graphics/Sprites/hero.png"` work from there just as they do from `Projects/`. The manual, a step-by-step guide plus a full command reference, is in [`Documentation/AMOS Like Basic - Manual.pdf`](Documentation/AMOS%20Like%20Basic%20-%20Manual.pdf). It is built from the Markdown chapters in `Documentation/Manual` with `python3 Tools/build_manual.py`.
 
@@ -71,19 +71,22 @@ Put your own experiments in a `Sandbox/` folder in the project folder. It is ign
 
 ## Old programs
 
-Choose **Project → Import AMOS, STOS or C64 program...** and pick the program. It opens in the editor with a line at the top that turns its mode on, and the bar above the editor shows the mode:
+Choose **Project → Import AMOS, STOS, C64 or Spectrum program...** and pick the program. It opens in the editor with a line at the top that turns its mode on, and the bar above the editor shows the mode:
 
 - **AMOS mode** runs AMOS Professional programs: `.amos` files with their memory banks (sprites, icons, packed pictures, music), Amiga screens with their own sizes and colours, IFF pictures, AMAL animation, the copper and the mouse. Files on an Amiga disk (`.adf`) are found as `"MyDisk:gfx/title.iff"` names them.
 - **STOS mode** runs STOS BASIC from the Atari ST, on an ST's screen, with its sprites, banks and music, and machine code on a 68000 with the ST's memory map.
 - **C64 mode** runs Commodore 64 BASIC V2 as the C64 reads it, at the C64's speed: the screen and colour memory, the VIC-II's text, bitmap and sprite modes, raster splits, the SID chip, the keyboard and joysticks, `SYS` and `USR` machine code on a 6510, and the disk drive, with SEQ and REL files, direct access to blocks and `LOAD` of the next part of a program.
+- **Spectrum mode** runs ZX Spectrum BASIC as the Spectrum reads it, at its speed: the screen with its colour squares (and their clash), `PRINT` with `AT`, `TAB` and the colour codes, `PLOT`, `DRAW` and `CIRCLE`, user-defined graphics, the keyboard's half rows, `BEEP`, and tapes with `LOAD "" SCREEN$`, `CODE` and the next program. Machine code is to come.
 
-| AMOS mode | STOS mode | C64 mode |
-|---|---|---|
-| ![AMOS Rainbows: a copper rainbow behind turning circles](images/amos-mode.png) | ![STOS Colour Cycling: rings moved by turning the palette](images/stos-mode.png) | ![C64 Raster Bars: a raster interrupt behind a scroll text](images/c64-mode.png) |
+| AMOS mode | STOS mode |
+|---|---|
+| ![AMOS Rainbows: a copper rainbow behind turning circles](images/amos-mode.png) | ![STOS Colour Cycling: rings moved by turning the palette](images/stos-mode.png) |
+| **C64 mode** | **Spectrum mode** |
+| ![C64 Raster Bars: a raster interrupt behind a scroll text](images/c64-mode.png) | ![ZX Spectrum Bounce: a ball of its own graphic bouncing over the four stripes](images/zx-mode.png) |
 
-The three pictures are the examples AMOS Rainbows, STOS Colour Cycling and C64 Raster Bars, under **Project → Examples**.
+The pictures are the examples AMOS Rainbows, STOS Colour Cycling, C64 Raster Bars and ZX Spectrum Bounce, under **Project → Examples**.
 
-**Project → New** starts a new program in any of the modes, and **Project → Export as AMOS, STOS or C64 file...** writes the program back in its machine's own format, for an emulator or the real thing. The manual has a chapter for each mode, with what works and what does not yet.
+**Project → New** starts a new program in any of the modes, and **Project → Export as AMOS, STOS, C64 or Spectrum file...** writes the program back in its machine's own format, for an emulator or the real thing. The manual has a chapter for each mode, with what works and what does not yet.
 
 ---
 
@@ -136,7 +139,7 @@ The tests run headless, without opening any windows. There are about 720 of them
 - sound effects use channels 5 – 8 and give them back;
 - the tracker editor responds to its keys (notes, effects, transpose, copy and paste, undo);
 - the drawing tools, the sprite sheet guess, the folders and the variable watch work;
-- AMOS, STOS and C64 programs are read, translated and run as on their machines: their files, banks and disk images, screens, sprites and sound, and machine code on the 68000 and the 6510;
+- AMOS, STOS, C64 and Spectrum programs are read, translated and run as on their machines: their files, banks and disk images, screens, sprites and sound, and machine code on the 68000 and the 6510;
 - YM, SNDH and SID files play, and convert to tracker songs.
 
 They run on GitHub for every push and pull request.
@@ -176,6 +179,7 @@ To build the same zip files on your own Mac, run `python3 Tools/build_release.py
 | `AmosDialect.cs`, `AmosMachine*.cs`, `AmosRunner.AmosMode.cs`, `AmosAmal.cs` | AMOS mode: AMOS Professional's rules, the Amiga's screens, AMAL and the copper |
 | `StosDialect.cs`, `StosMachine.cs`, `AmosRunner.StosMode.cs` | STOS mode: STOS BASIC on AMOS mode, and the ST's memory for machine code |
 | `C64Dialect.cs`, `C64Machine.cs`, `C64Files.cs`, `AmosRunner.C64Mode.cs` | C64 mode: C64 BASIC V2, the C64's memory, VIC-II and 6510, and its files and disk drive |
+| `ZxDialect.cs`, `ZxMachine.cs`, `AmosRunner.ZxMode.cs` | Spectrum mode: ZX Spectrum BASIC, the Spectrum's memory, screen, keyboard and beeper (tapes and tokens in `AmosLikeBasic.Core/ZxBasic.cs`) |
 | `AmosGraphics.cs` | Screens, layers, sprites, fonts, raster bars, effects and GPU rendering |
 | `Shaders.cs` | SkSL shaders for raster bars, weather and full-screen effects |
 | `DisplayClock.cs` | `WAIT VBL`: frames in step with the screen's refreshes |

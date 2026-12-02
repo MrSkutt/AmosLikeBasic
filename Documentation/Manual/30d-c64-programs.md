@@ -6,7 +6,7 @@ To see it at work, open **C64 Raster Bars** under **Project → Examples**: a C6
 
 ## Importing a program
 
-Choose **Project → Import AMOS, STOS or C64 program...** and pick the program:
+Choose **Project → Import AMOS, STOS, C64 or Spectrum program...** and pick the program:
 
 - a `.PRG` file, as the C64 saves programs;
 - a listing as text (`.bas` or `.txt`) with a number in front of every line;
@@ -28,7 +28,7 @@ Many programs are a short BASIC line such as `10 SYS 2061` with machine code aft
 
 Save the program as a project in the same folder as the `.PRG` file, so that it finds the file.
 
-To take the program back to a C64, or to an emulator, choose **Project → Export as AMOS, STOS or C64 file...**. It is written as a `.PRG` file the C64 can `LOAD`. Every line needs its line number.
+To take the program back to a C64, or to an emulator, choose **Project → Export as AMOS, STOS, C64 or Spectrum file...**. It is written as a `.PRG` file the C64 can `LOAD`. Every line needs its line number.
 
 You can write C64 programs yourself too. Choose **Project → New → C64 program**, or start with the line above:
 
