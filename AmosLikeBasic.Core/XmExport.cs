@@ -25,7 +25,7 @@ public static class XmExport
     private const double C4Rate = 8363;
     private const double MaxHoldSeconds = 6;
 
-    private sealed class XmSample
+    internal sealed class XmSample
     {
         public short[] Data = Array.Empty<short>();
         public float[] Raw = Array.Empty<float>();
@@ -166,7 +166,7 @@ public static class XmExport
         return new Result(bytes.ToArray(), notes);
     }
 
-    private static TrackerPattern Copy(TrackerPattern p, int channels)
+    internal static TrackerPattern Copy(TrackerPattern p, int channels)
     {
         var q = new TrackerPattern(p.Rows);
         for (int r = 0; r < p.Rows; r++)
@@ -180,8 +180,8 @@ public static class XmExport
     // these numbers, and the G, H and I effects go. A note that they change while it plays is played
     // into an instrument of its own as it sounds, the changes on their ticks ("as played"; the same
     // note with the same changes once); with XM's 128 instruments taken, they are left out.
-    private static (List<TrackerInstrument>, Dictionary<int, List<(int, char, int)>>) Variants(TrackerSong song,
-        List<TrackerPattern> places, SortedDictionary<string, int> lost)
+    internal static (List<TrackerInstrument>, Dictionary<int, List<(int, char, int)>>) Variants(TrackerSong song,
+        List<TrackerPattern> places, SortedDictionary<string, int> lost, int maxInstruments = MaxInstruments)
     {
         var list = song.Instruments.Select(i => i).ToList();
         var played = new Dictionary<int, List<(int, char, int)>>();
@@ -221,7 +221,7 @@ public static class XmExport
             string key = $"{ev.inst}:{ev.note}:" + string.Join(",", ev.changes);
             if (!playedIndex.TryGetValue(key, out int v))
             {
-                if (list.Count >= MaxInstruments)
+                if (list.Count >= maxInstruments)
                 {
                     foreach (var (_, e, _) in ev.changes) lost[$"{e}xx under a note that plays on"] = lost.GetValueOrDefault($"{e}xx under a note that plays on") + 1;
                     return;
@@ -276,7 +276,7 @@ public static class XmExport
 
     // ── The song's use of its instruments ─────────────────────────────
 
-    private sealed class Use
+    internal sealed class Use
     {
         public Dictionary<int, int> Holds = new();   // each note it plays, and the longest it holds it (0: glided to)
         public int Hold;                             // the longest of all
@@ -285,7 +285,7 @@ public static class XmExport
 
     // Each note sounds until the channel's next note, a note off or silence; counted in ticks with the
     // speed as the song sets it
-    private static Dictionary<int, Use> Uses(TrackerSong song, List<TrackerPattern> patterns, List<int> order)
+    internal static Dictionary<int, Use> Uses(TrackerSong song, List<TrackerPattern> patterns, List<int> order)
     {
         var uses = new Dictionary<int, Use>();
         int speed = song.Speed;
@@ -338,7 +338,7 @@ public static class XmExport
     // ── Instruments ──────────────────────────────────────────────────
 
     // A sampled instrument that XM plays as it is: nothing of the synth's in it
-    private static bool IsPlainSample(TrackerInstrument i) =>
+    internal static bool IsPlainSample(TrackerInstrument i) =>
         i.Wave == "Sample" && i.Sample.Length > 0 && i.Filter == "Off" && i.Osc2Wave == "Off" && i.EchoMix == 0
         && i.Ring == 0 && i.Sync == 0 && i.Lfo1.Target == "Off" && i.Lfo2.Target == "Off" && i.Vibrato == 0
         && i.Table.All(t => t.Split(' ', StringSplitOptions.RemoveEmptyEntries)
@@ -381,7 +381,7 @@ public static class XmExport
     // become the same over and over (the envelope held, the table going round), cut after the first
     // round of that and looped; a note held longer than the sample goes round its end in any case.
     // A round: the table's loop in ticks, or about a tenth of a second of the note's periods.
-    private static void Shorten(XmSample s, int note, TrackerInstrument inst, double ticksPerSecond, bool heldLonger)
+    internal static void Shorten(XmSample s, int note, TrackerInstrument inst, double ticksPerSecond, bool heldLonger)
     {
         var d = s.Raw;
         int end = d.Length;
@@ -507,7 +507,7 @@ public static class XmExport
 
     // ── Writing ──────────────────────────────────────────────────────
 
-    private static void Text(BinaryWriter w, string s, int length)
+    internal static void Text(BinaryWriter w, string s, int length)
     {
         var b = new byte[length];
         Encoding.Latin1.GetBytes(s.Length > length ? s[..length] : s).CopyTo(b, 0);

@@ -25,6 +25,8 @@
                 <Separator/>
                 <MenuItem Header="Save as _WAV..." Click="ExportWav_OnClick"/>
                 <MenuItem Header="Save as _XM (FastTracker 2)..." Click="ExportXm_OnClick"/>
+                <MenuItem Header="Save as _MOD (ProTracker)..." Click="ExportMod_OnClick"
+                          ToolTip.Tip="A ProTracker module (.mod) for the Amiga and other players: the synth's instruments are played into samples"/>
                 <MenuItem Header="Save as S_NDH for maxYMiser..." Name="MenuSaveSndh" Click="ExportSndh_OnClick"
                           ToolTip.Tip="A song read from maxYMiser, saved in its own file with the changes made, to open in maxYMiser again"/>
                 <MenuItem Header="Save as _GHOST for the Atari ST..." Name="MenuSaveGhost" Click="ExportGhost_OnClick"
@@ -91,6 +93,8 @@
                 <Button Content="SAVE AS" Classes="amos-button" Click="SaveAs_OnClick" Focusable="False" Margin="0,0,4,0"/>
                 <Button Name="ExportWavButton" Content="WAV" Classes="amos-button" Click="ExportWav_OnClick" Focusable="False" Margin="0,0,4,0"
                         ToolTip.Tip="Save the song as a sound file (WAV), as you hear it: muted channels are left out"/>
+                <Button Name="ExportModButton" Content="MOD" Classes="amos-button" Click="ExportMod_OnClick" Focusable="False" Margin="0,0,4,0"
+                        ToolTip.Tip="Save the song as a ProTracker module (MOD), for the Amiga and other players: the synth's instruments are played into samples, one sample an instrument (31 in all)"/>
                 <Button Name="ExportXmButton" Content="XM" Classes="amos-button" Click="ExportXm_OnClick" Focusable="False" Margin="0,0,14,0"
                         ToolTip.Tip="Save the song as a FastTracker 2 module (XM), for other trackers and players: the synth's instruments are played into samples"/>
                 <Button Content="PLAY SONG" Classes="amos-button" Click="PlaySong_OnClick" Focusable="False" Margin="0,0,4,0" ToolTip.Tip="F5"/>

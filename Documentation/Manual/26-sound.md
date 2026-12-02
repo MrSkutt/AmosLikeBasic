@@ -353,7 +353,7 @@ The **TRACKER** button opens a window where you write the songs. In the middle i
 **A new song.** **NEW** asks what kind of song to make, and keeps the song within what that kind can hold:
 
 - **FULL** is the tracker's own song: all it can do, the synth's instruments, samples, 3 – 32 channels and every effect.
-- **MOD** is ProTracker's: four channels and up to 31 instruments.
+- **MOD** is ProTracker's: four channels and up to 31 instruments, saved with **MOD** as a module, the instruments as samples.
 - **XM** is FastTracker 2's: up to 32 channels and 128 instruments, saved with **XM** as a module, the instruments as samples.
 - **SNDH (maxYMiser)** is a song for gwEm's tracker on the Atari ST, played by its sound chip and saved for maxYMiser (see *maxYMiser songs* below). It starts from a file maxYMiser saved, for its player: an empty song saved in maxYMiser, or any of its songs (its instruments and sequences are kept, its notes are not). The first time, the tracker asks for one and keeps it in `Sound/Tracker/Templates`. An empty one gets three instruments to start with: a square, a bass with a SID on it and a noise drum.
 - **GHOST** is a maxYMiser song kept within what a small 68000 player called once a frame (from the VBL) can play, for Atari ST and STe demos: the sound chip without timer effects, and the STe's DMA samples and volume chip on channel 4 (see *GHOST songs* below).
@@ -370,6 +370,16 @@ What a MOD or XM cannot hold (a fifth channel in a MOD, a 32nd instrument) makes
 **Saving as a sound file.** **WAV** in the toolbar saves the song as a WAV file, to use the music in a video, send it to a friend or play it anywhere. It is made much faster than the song plays, and it is the song as you hear it: muted channels are left out, so you can also save the drums or the melody on their own.
 
 **Saving as XM.** **XM** saves the song as a FastTracker 2 module, which other trackers (MilkyTracker, OpenMPT) and players open. The rows, the order list, the volume column and nearly all effects are XM's own; each channel's own patterns (`+` in the order list) are written out as whole patterns. XM has no synth, so an instrument that is not a plain sample is played by the synth into samples: each note it plays (at most 16 an instrument, the keys between take the nearest) held as long as the song holds it, with its table, filter and envelope in it, and the release after a note off as XM's envelope. A note played with a filter frequency, resonance or pulse width set by `Gxx`, `Hxx` or `Ixx` gets an instrument of its own, and a note they change while it plays is played as it sounds, the changes on their ticks, into one of its own too (*as played*). `E0x` and `EFx` have no XM counterpart and are left out, and `Jxy` becomes the arpeggio `0xy`. XM has at most 128 instruments. A window afterwards says what was changed.
+
+**Saving as MOD.** **MOD** saves the song as a ProTracker module, which plays on an Amiga and in nearly every tracker and player. It works as saving as XM does, within what a MOD can hold:
+
+- one sample an instrument, 31 in all, 8-bit and at most 128 KB each. A plain sampled instrument goes as its sample; any other is played by the synth into a sample, held as long as the song holds it. Samples left over go to the instruments that play over the widest range of notes, so that each part of their notes gets a sample played at its own pitch;
+- ProTracker's three octaves, C-1 to B-3. An instrument's notes are moved by whole octaves to fit, all of them the same, so they keep their names (C-4 here is C-2 or C-3 there), and its sample is tuned to match. Notes still outside move by octaves into them;
+- slides (`1xx`, `2xx`, `3xx`, `E1x`, `E2x`) are in the Amiga's periods, worked out at the note the channel plays;
+- 64 rows a pattern: a longer pattern goes over two or more, and a shorter one ends with `D00`;
+- the volume column becomes `Cxx` and a note off `C00`, where the row has no effect of its own; the song's speed and tempo go in as `Fxx` on the first row.
+
+A MOD has no `Vxx`, `Wxy`, `Kxx`, `Lxx`, `Pxy`, `Rxy` or `Txy`, and no filter or pulse width as effects (a note played with them gets a sample of its own, as in XM), and the song is at most 128 patterns long. A window afterwards says what was changed. A MOD read in and saved again is the same song: its samples and notes go back as they were.
 
 **Edit.** `Space` (or **EDIT** in the toolbar) turns edit mode on and off. It is off when the tracker opens, so the keys only play until you turn it on. When it is off you can play on the piano keys without anything being written in the pattern, for example to try out an instrument. The cursor row is red while edit is on. If the song is playing, `Space` stops it instead.
 

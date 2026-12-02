@@ -1925,7 +1925,7 @@ public partial class TrackerWindow : Window
         if (_song.Mode == null) return true;
         string text = (why != null ? why + "\n\n" : "") +
                       $"As the tracker's own song (FULL) it can use all the tracker can do, but is no longer kept within what a {_song.Mode} " +
-                      "can hold. It can still be saved as XM, the instruments as samples. (Undo takes it back.)";
+                      "can hold. It can still be saved as MOD or XM, the instruments as samples. (Undo takes it back.)";
         if (!await AskAsync("Change to FULL?", text, "Change", "Cancel")) return false;
         PushUndo("full");
         _song.Mode = null;
@@ -2438,7 +2438,7 @@ public partial class TrackerWindow : Window
          "Saved as a tracker song, and as WAV or XM.", true),
         ("MOD", "MOD – ProTracker",
          "Four channels and up to 31 instruments, as on the Amiga. The synth's instruments become samples when it is saved " +
-         "as a module. (Saving as .mod comes next; until then it is saved as a tracker song or XM.)", true),
+         "as a ProTracker module (File → Save as MOD); it is kept as a tracker song too, to go on editing.", true),
         ("XM", "XM – FastTracker 2",
          "Up to 32 channels and 128 instruments. Saved as an XM module with the instruments as samples, for other trackers and players.", true),
         ("maxYMiser", "SNDH – maxYMiser on the Atari ST",
@@ -2727,6 +2727,44 @@ public partial class TrackerWindow : Window
         }
     }
 
+    // The song as a ProTracker module, as the XM below: the synth's instruments are played into samples
+    private async void ExportMod_OnClick(object? sender, RoutedEventArgs e)
+    {
+        string name = string.IsNullOrWhiteSpace(_song.Title) ? "song" : _song.Title;
+        if (_path != null) name = Path.GetFileNameWithoutExtension(_path);
+        var path = await SaveDialog.AskPathAsync(StorageProvider, new FilePickerSaveOptions
+        {
+            Title = "Save the song as MOD",
+            SuggestedFileName = name + ".mod",
+            SuggestedStartLocation = await Workspace.StartFolderAsync(StorageProvider, WorkspaceFolder.Sound),
+            FileTypeChoices = new[] { new FilePickerFileType("ProTracker module") { Patterns = new[] { "*.mod" } } }
+        });
+        if (path == null) return;
+
+        Stop();
+        ReleasePageNotes();
+        ExportModButton.IsEnabled = false;
+        var song = TrackerSong.FromJson(_song.ToJson());
+        try
+        {
+            var result = await Task.Run(() => ModExport.Write(song, (notes, tempo) => ChiptuneSynth.RenderNotes(notes, tempo,
+                done => Dispatcher.UIThread.Post(() => SetStatus($"Making the MOD file... {(int)(done * 100)} %")))));
+            await File.WriteAllBytesAsync(path, result.Bytes);
+            SetStatus($"Saved {Path.GetFileName(path)} ({result.Bytes.Length / 1024} KB)");
+            if (result.Notes.Count > 0)
+                _ = ShowReportAsync("Saved " + Path.GetFileName(path), string.Join("\n\n", result.Notes));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SetStatus("Could not save the MOD file: " + ex.Message);
+        }
+        finally
+        {
+            ExportModButton.IsEnabled = true;
+            ApplyMutes();
+        }
+    }
+
     // The song as a FastTracker 2 module; the synth's instruments are played into samples, which takes
     // the synth a moment, as the WAV file does
     private async void ExportXm_OnClick(object? sender, RoutedEventArgs e)
@@ -2941,7 +2979,7 @@ public partial class TrackerWindow : Window
             "",
             "A tracker for chip music with a synth of its own, which also reads and writes the music of",
             "the old machines:",
-            "  MOD and XM modules (ProTracker, FastTracker 2), read and saved as XM",
+            "  MOD and XM modules (ProTracker, FastTracker 2), read and saved",
             "  YM and SNDH from the Atari ST, played on an emulated 68000 and STe",
             "  maxYMiser songs in SNDH files, opened as maxYMiser has them, played by the sound",
             "  chip as its replay plays them, and saved for maxYMiser again",
