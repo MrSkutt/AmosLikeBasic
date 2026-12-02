@@ -52,6 +52,12 @@ public static class Examples
             new Example("c64_colours", "C64 Colours", "The 16 colours of the palette in the C64 font"),
             new Example("c64_maze", "C64 Maze", "The famous one-line maze from the Commodore 64"),
         }),
+        new Group("AMOS, STOS and C64 modes", new[]
+        {
+            new Example("amos_rainbows", "AMOS Rainbows", "AMOS Professional in AMOS mode: a copper rainbow behind circles that turn"),
+            new Example("stos_colour_cycling", "STOS Colour Cycling", "STOS BASIC in STOS mode: rings drawn once, moved only by turning the palette"),
+            new Example("c64_raster_bars", "C64 Raster Bars", "C64 BASIC V2 in C64 mode: a raster interrupt in machine code, bars behind a scroll text"),
+        }),
         new Group("Sound and music", new[]
         {
             new Example("trackerdemo", "Tracker Demo", "Plays a song made in the tracker"),

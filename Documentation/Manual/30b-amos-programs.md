@@ -2,6 +2,8 @@
 
 AMOS Like Basic is inspired by AMOS, but its language is not quite the same. To run a program written for AMOS Professional on the Amiga, AMOS Like Basic has an **AMOS mode**. In it the program follows AMOS's own rules, and the screens work as on the Amiga.
 
+To see it at work, open **AMOS Rainbows** under **Project → Examples**: an AMOS program with a copper rainbow.
+
 ## Importing a program
 
 Choose **Project → Import AMOS, STOS or C64 program...** and pick the program: an `.amos` file, as AMOS saves them, or a text version (`.asc`, `.amo`), as **Save Ascii** in AMOS makes.

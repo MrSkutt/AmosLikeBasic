@@ -2,6 +2,8 @@
 
 The Commodore 64 came with BASIC V2, and thousands of programs were typed in from magazines and books. AMOS Like Basic runs them in **C64 mode**. It works the way STOS mode does (see the chapter before this one), but follows the C64's rules on a C64's screen, with its border, its colours, its sprites and its SID sound chip.
 
+To see it at work, open **C64 Raster Bars** under **Project → Examples**: a C64 program that pokes a raster interrupt into memory and scrolls a text over its colour bars.
+
 ## Importing a program
 
 Choose **Project → Import AMOS, STOS or C64 program...** and pick the program:

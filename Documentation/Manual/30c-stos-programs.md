@@ -2,6 +2,8 @@
 
 STOS BASIC was AMOS's older brother on the Atari ST, by the same author, and many games were written in it. AMOS Like Basic runs STOS programs in **STOS mode**, which works the way AMOS mode does (see the chapter before this one) but with STOS's own rules and an Atari ST's screen.
 
+To see it at work, open **STOS Colour Cycling** under **Project → Examples**: a STOS program that moves rings only by turning the palette.
+
 ## Importing a program
 
 Choose **Project → Import AMOS, STOS or C64 program...** and pick the program: a `.BAS` file, as STOS saves them, or a listing as text (`.ASC`), where every line starts with its number.

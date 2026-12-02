@@ -1202,6 +1202,7 @@ public sealed class C64Machine : IMos6502Bus, IStosBackground
         if (own && !_background)
         {
             _background = true;
+            _bgChecked = Cpu.Cycles;
             Cpu.PC = Idle;
             Cpu.P = Mos6502.U;
             var s = SoundChip();
@@ -1257,21 +1258,24 @@ public sealed class C64Machine : IMos6502Bus, IStosBackground
                 if (Cpu.Jammed) { _background = false; if (Sound != null) Sound.Background = null; return; }
             }
             if (TimerRuns && Cpu.Cycles >= _bgNextCia) { _ciaFlags |= 1; _bgNextCia += CiaPeriod; }
-            if ((Vic[0x1A] & 1) != 0 && Cpu.Cycles >= _bgRaster) { Vic[0x19] |= 1; _bgRaster = NextRaster(Cpu.Cycles + 1); }
+            // The raster interrupt: the start of the line in $D012 was passed since the last look
+            if ((Vic[0x1A] & 1) != 0 && NextRaster(_bgChecked) <= Cpu.Cycles) Vic[0x19] |= 1;
+            _bgChecked = Cpu.Cycles;
             if (IrqLine) Cpu.Irq();
         }
         lock (_logLock) TickBackground();
     }
 
-    private long _bgRaster;
+    // The cycle up to which the background has looked for the raster line
+    private long _bgChecked;
 
+    // The cycle at which the line in $D012 next starts, after `now`
     private long NextRaster(long now)
     {
         int want = Vic[0x12] | (Vic[0x11] & 0x80) << 1;
         long frameStart = now - now % FrameCycles;
         long at = frameStart + want * CyclesPerLine;
         if (at <= now) at += FrameCycles;
-        if (_bgRaster <= now) _bgRaster = at;
         return at;
     }
 }

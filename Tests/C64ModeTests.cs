@@ -330,6 +330,37 @@ public class C64ModeTests
         Assert.Equal(0, BorderAt(px, 180));
     }
 
+    [Fact]
+    public void A_raster_interrupt_that_moves_its_line_down_splits_at_every_line()
+    {
+        // The interrupt sets the border from a table and $D012 to the next line: 100, 200, 250, round
+        var m = WithCode(0xC000,
+            0x78, 0xA9, 0x7F, 0x8D, 0x0D, 0xDC, 0xA9, 0x40, 0x8D, 0x14, 0x03, 0xA9, 0xC0, 0x8D, 0x15, 0x03,
+            0xA9, 0x64, 0x8D, 0x12, 0xD0, 0xAD, 0x11, 0xD0, 0x29, 0x7F, 0x8D, 0x11, 0xD0,
+            0xA9, 0x01, 0x8D, 0x1A, 0xD0, 0x58, 0x60);
+        new byte[]
+        {
+            0xAE, 0xF0, 0xC0, 0xBD, 0x00, 0xC1, 0x8D, 0x20, 0xD0, 0xE8, 0xE0, 0x03, 0xD0, 0x02, 0xA2, 0x00,
+            0x8E, 0xF0, 0xC0, 0xBD, 0x10, 0xC1, 0x8D, 0x12, 0xD0, 0xA9, 0xFF, 0x8D, 0x19, 0xD0, 0x4C, 0x81, 0xEA,
+        }.CopyTo(m.Ram, 0xC040);
+        new byte[] { 1, 2, 3 }.CopyTo(m.Ram, 0xC100);
+        new byte[] { 100, 200, 250 }.CopyTo(m.Ram, 0xC110);
+        m.SysStart(0xC000);
+        Assert.True(m.SysFrame());
+        Assert.True(m.Enter());
+        try { for (int i = 0; i < 4000; i++) m.RunSample(); }
+        finally { m.Exit(); }
+        var px = new byte[C64Machine.Width * C64Machine.Height];
+        m.Render(px);
+        Assert.Equal(3, BorderAt(px, 60));
+        Assert.Equal(1, BorderAt(px, 120));
+        Assert.Equal(1, BorderAt(px, 199));
+        Assert.Equal(2, BorderAt(px, 220));
+        Assert.Equal(2, BorderAt(px, 249));
+        Assert.Equal(3, BorderAt(px, 253));
+        Assert.Equal(3, BorderAt(px, 280));
+    }
+
     [AvaloniaFact]
     public void Border_colours_poked_by_BASIC_show_as_bands()
     {

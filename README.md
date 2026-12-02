@@ -63,7 +63,7 @@ Effects belong to the font, so they survive `FONT CLEAR`. Slow effects like blur
 
 `Projects/froghop.amosproj` is a smaller climbing game drawn entirely with code, using double buffering and sound effects made in the tracker.
 
-The `Projects/` folder contains 38 examples, which the IDE lists under **Project → Examples**, sorted into *Games*, *Graphics and effects* and *Sound and music*. Hover over a name to see what it shows. The list is in [`Examples.cs`](Examples.cs); a test checks that it matches the files in `Projects/`, so a new example must be added there too.
+The `Projects/` folder contains 41 examples, which the IDE lists under **Project → Examples**, sorted into *Games*, *Graphics and effects*, *AMOS, STOS and C64 modes* and *Sound and music*. Hover over a name to see what it shows. The list is in [`Examples.cs`](Examples.cs); a test checks that it matches the files in `Projects/`, so a new example must be added there too.
 
 Put your own experiments in a `Sandbox/` folder in the project folder. It is ignored by git, so nothing there ends up on GitHub, and file paths such as `"Graphics/Sprites/hero.png"` work from there just as they do from `Projects/`. The manual, a step-by-step guide plus a full command reference, is in [`Documentation/AMOS Like Basic - Manual.pdf`](Documentation/AMOS%20Like%20Basic%20-%20Manual.pdf). It is built from the Markdown chapters in `Documentation/Manual` with `python3 Tools/build_manual.py`.
 
@@ -76,6 +76,12 @@ Choose **Project → Import AMOS, STOS or C64 program...** and pick the program.
 - **AMOS mode** runs AMOS Professional programs: `.amos` files with their memory banks (sprites, icons, packed pictures, music), Amiga screens with their own sizes and colours, IFF pictures, AMAL animation, the copper and the mouse. Files on an Amiga disk (`.adf`) are found as `"MyDisk:gfx/title.iff"` names them.
 - **STOS mode** runs STOS BASIC from the Atari ST, on an ST's screen, with its sprites, banks and music, and machine code on a 68000 with the ST's memory map.
 - **C64 mode** runs Commodore 64 BASIC V2 as the C64 reads it, at the C64's speed: the screen and colour memory, the VIC-II's text, bitmap and sprite modes, raster splits, the SID chip, the keyboard and joysticks, `SYS` and `USR` machine code on a 6510, and the disk drive, with SEQ and REL files, direct access to blocks and `LOAD` of the next part of a program.
+
+| AMOS mode | STOS mode | C64 mode |
+|---|---|---|
+| ![AMOS Rainbows: a copper rainbow behind turning circles](images/amos-mode.png) | ![STOS Colour Cycling: rings moved by turning the palette](images/stos-mode.png) | ![C64 Raster Bars: a raster interrupt behind a scroll text](images/c64-mode.png) |
+
+The three pictures are the examples AMOS Rainbows, STOS Colour Cycling and C64 Raster Bars, under **Project → Examples**.
 
 **Project → New** starts a new program in any of the modes, and **Project → Export as AMOS, STOS or C64 file...** writes the program back in its machine's own format, for an emulator or the real thing. The manual has a chapter for each mode, with what works and what does not yet.
 
