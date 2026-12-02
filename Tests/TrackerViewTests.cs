@@ -153,8 +153,15 @@ public class TrackerViewTests : IDisposable
     [AvaloniaFact]
     public void LOAD_reads_a_SID_file_into_the_tracker()
     {
-        string file = Path.Combine(Path.GetTempPath(), $"amos-tiny-{Guid.NewGuid():N}.sid");
-        File.WriteAllBytes(file, SidTests.TinyTune());
+        // The tune with a length of its own (as HVSC's Songlengths.md5 gives them): without one, the
+        // import plays three minutes of it, which takes longer than the test waits
+        string dir = Path.Combine(Path.GetTempPath(), $"amos-tiny-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "DOCUMENTS"));
+        string file = Path.Combine(dir, "tiny.sid");
+        var tune = SidTests.TinyTune();
+        File.WriteAllBytes(file, tune);
+        File.WriteAllText(Path.Combine(dir, "DOCUMENTS", "Songlengths.md5"),
+            Convert.ToHexString(System.Security.Cryptography.MD5.HashData(tune)).ToLowerInvariant() + "=0:04\n");
         try
         {
             var w = Open();
@@ -166,7 +173,7 @@ public class TrackerViewTests : IDisposable
             Assert.Equal(69, song.Patterns[song.Order[0]][0, 0].Note);
             Close(w);
         }
-        finally { File.Delete(file); }
+        finally { Directory.Delete(dir, true); }
     }
 
     private static TrackerWindow Open()

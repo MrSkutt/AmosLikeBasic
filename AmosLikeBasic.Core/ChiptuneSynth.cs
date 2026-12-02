@@ -1021,8 +1021,10 @@ namespace AmosLikeBasic
             double dt = 1.0 / SampleRate;
             v.PanNow = v.Pan;   // the LFOs may move it below
 
-            // Volume without crackle when it changes
-            v.Gain += (v.Volume - v.Gain) * 0.002;
+            // Volume without crackle when it changes; while the voice is silent there is nothing to
+            // crackle, so a note that starts after a fade to nothing has its volume at once
+            if (v.Drum == null && v.Env < 1e-4) v.Gain = v.Volume;
+            else v.Gain += (v.Volume - v.Gain) * 0.002;
 
             double sample;
             if (v.Drum != null)

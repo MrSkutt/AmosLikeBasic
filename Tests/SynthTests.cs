@@ -701,6 +701,23 @@ public class SynthTests : IDisposable
     }
 
     [Fact]
+    public void A_note_after_one_that_faded_out_starts_at_its_volume()
+    {
+        // The fade takes the channel's volume to 0; the next note must not creep up from there
+        string plain = SongWith("", "A-4 01 ...", "--- .. ...").ToJson();
+        S.TrackPlay(TrackerSong.FromJson(plain), loop: false);
+        var fresh = Render(0.1);
+        S.Reset(); Render(0.05);
+        const string env = "\"Envelope\":[{\"Tick\":0,\"Level\":64},{\"Tick\":1,\"Level\":64}],\"EnvelopeSustain\":1,\"FadeOut\":100";
+        S.TrackPlay(SongWith(env, "A-4 01 ...", "=== .. ...", "--- .. ...", "--- .. ...", "--- .. ..."), loop: false);
+        Render(0.7);
+        S.Reset(); Render(0.05);
+        S.TrackPlay(TrackerSong.FromJson(plain), loop: false);
+        var after = Render(0.1);
+        Assert.InRange(Loudness(after, 0.002, 0.012) / Loudness(fresh, 0.002, 0.012), 0.95, 1.05);
+    }
+
+    [Fact]
     public void ANoteThatWouldNeverEndStopsWhenLetGo()
     {
         // No sustain point and no fade-out, and the envelope ends loud: === fades it out quickly
