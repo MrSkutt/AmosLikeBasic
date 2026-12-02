@@ -4,7 +4,7 @@ AMOS Like Basic is inspired by AMOS, but its language is not quite the same. To 
 
 ## Importing a program
 
-Choose **Project → Import AMOS or STOS program...** and pick the program: an `.amos` file, as AMOS saves them, or a text version (`.asc`, `.amo`), as **Save Ascii** in AMOS makes.
+Choose **Project → Import AMOS, STOS or C64 program...** and pick the program: an `.amos` file, as AMOS saves them, or a text version (`.asc`, `.amo`), as **Save Ascii** in AMOS makes.
 
 You can also pick an Amiga disk image (`.adf`). Its files are copied into a folder next to it, with the name of the disk, and if there are several AMOS programs on it you choose one. Programs on disks often name their files with the disk in front, such as `"MyDisk:gfx/title.iff"` or `"df0:music/song.mod"`; in AMOS mode such names are looked for from the top of that folder, and capitals do not matter, as on the Amiga. A disk with only ready-made programs (made with the AMOS compiler) has no AMOS code to import, and the log says so.
 
@@ -16,9 +16,9 @@ The program opens in the editor with this line at the top:
 ' AMOS mode: this program follows AMOS Professional's rules
 ```
 
-That line is what turns AMOS mode on, so leave it there. The bar above the editor shows **AMOS MODE** while it is there (and **STOS MODE** or **AMOS LIKE BASIC** for the other kinds of program). Run the program as usual. When you save it, it becomes an ordinary project, with the program still written in AMOS. Save it in the same folder as the AMOS file, so that it finds its pictures and music: in AMOS mode a file name such as `"assets/ball.iff"` is looked for next to the project first.
+That line is what turns AMOS mode on, and the bar above the editor shows **AMOS MODE** (or **STOS MODE**, **C64 MODE** or **AMOS LIKE BASIC** for the other kinds of program). The editor keeps the mode even if you delete the line, or all of the program, and puts the line back when you run or save it. To change the mode, click the badge in the bar and choose another one; that changes the first line too. Run the program as usual. When you save it, it becomes an ordinary project, with the program still written in AMOS. Save it in the same folder as the AMOS file, so that it finds its pictures and music: in AMOS mode a file name such as `"assets/ball.iff"` is looked for next to the project first.
 
-To take the program back to an Amiga, choose **Project → Export as AMOS or STOS file...**. It is written as an `.AMOS` file, as AMOS Professional saves them, with the banks of its `.abs` file. AMOS tests the program when it loads it, as it does with a program it has not run yet.
+To take the program back to an Amiga, choose **Project → Export as AMOS, STOS or C64 file...**. It is written as an `.AMOS` file, as AMOS Professional saves them, with the banks of its `.abs` file. AMOS tests the program when it loads it, as it does with a program it has not run yet.
 
 You can also write AMOS code yourself. Choose **Project → New → AMOS program**, or start a program with the line above, and the rest is AMOS:
 

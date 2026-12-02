@@ -10,6 +10,8 @@ namespace AmosLikeBasic;
 public sealed partial class AmosMachine
 {
     public bool Stos;
+    // C64 mode: the C64 the program runs on (C64Machine), or null
+    public C64Machine? C64;
     public bool StosReady;
     public int StosResolution;              // 0 low (320 x 200, 16 colours), 1 medium (640 x 200, 4), 2 high (640 x 400, 2)
     public int PhysicNo, LogicNo, BackNo = 1;

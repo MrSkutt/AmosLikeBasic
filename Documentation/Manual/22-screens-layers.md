@@ -213,14 +213,18 @@ The effect is drawn by the graphics card in the last step, when the picture is s
 
 ### A monitor round the picture: SCREEN FRAME
 
-`SCREEN FRAME "file"` shows the game in a monitor: a picture of one, with a see-through glass in its middle. The game picture fills the glass, and the monitor is drawn on top of it. When the glass has another shape than the game (4:3 for 640 x 480), the plain parts of the monitor's case at the sides are drawn wider and its middle a little narrower, so that the glass fits the picture and the monitor still fills the window. The CRT effect only falls on the glass, as on a real monitor; the monitor itself stays sharp. The game still draws at its own resolution, so nothing in the program changes.
+`SCREEN FRAME "name"` shows the game in a monitor. Four come with AMOS Like Basic: `"C64"`, a brown home-computer monitor; `"Atari"`, a grey one with a dark bezel; `"TV"`, a wooden television with its knobs and speaker at the side; and `"VGA"`, a beige PC monitor. They are drawn at the size of the window, so they are as sharp in full screen as in a small window. The game picture fills the monitor's glass, and the CRT effect only falls on the glass, as on a real monitor; the monitor itself stays sharp. The game still draws at its own resolution, so nothing in the program changes.
 
 ```basic nocheck
-SCREEN FRAME "Graphics/Frames/C64Monitor.png"
+SCREEN FRAME "TV"
 SCREEN CRT 1
 ```
 
-`SCREEN FRAME OFF` takes the monitor away. **View → CRT Settings...** has the same as *Monitor frame*, with the pictures in `Graphics/Frames` to choose from. The editor remembers what you choose there, the CRT settings too, until the next time you start it; a program that should always look the same has its own `SCREEN CRT` and `SCREEN FRAME` lines. Draw your own in a paint program: a monitor of the size of the window (640 x 480) with the glass made transparent; the glass is found by itself.
+`SCREEN FRAME OFF` takes the monitor away. **View → CRT Settings...** has the same as *Monitor frame*. The editor remembers what you choose there, the CRT settings too, until the next time you start it; a program that should always look the same has its own `SCREEN CRT` and `SCREEN FRAME` lines.
+
+You can use a monitor of your own too: a picture of one with the glass made transparent, such as `SCREEN FRAME "Graphics/Frames/C64Monitor.png"`. The glass is found by itself, and the pictures in `Graphics/Frames` are in the list in **CRT Settings** as well. Draw it large, as the picture is scaled to the window.
+
+The picture always fills the game window, and follows it when you make the window bigger or smaller, whatever resolution the program has. With **Lock the picture to 4:3** in **View → CRT Settings...** (the standard) it is as big as a 4:3 monitor that fits in the window, as on the computers of the time; without it the picture fills the whole window. With a monitor frame and the lock, the monitor's glass is 4:3 and the monitor as big as fits, on a dark wall; without the lock the monitor fills the whole window and its glass takes the rest of it. A picture of your own is then stretched over the window.
 
 ## Snow, rain and stars
 

@@ -410,6 +410,43 @@ its writes to the chip are heard when they are made, as in `SndhSound`. `StosMac
 two threads apart; the audio thread skips a buffer rather than wait for a `call`. `peek`, `poke`,
 `copy`, `fill` and `bload` to an address go through the same memory map.
 
+### 4.7 C64 mode
+
+A program whose first line starts with `' C64 mode` (`C64Dialect.Marker`) is a Commodore 64 BASIC V2
+program, and runs on AMOS mode as STOS mode does. `C64Dialect.ToAmos` crunches every line as the C64
+does (`C64Basic.Crunch` in Core: keywords are found anywhere outside strings, REM and DATA, in the
+C64's order) and reads the tokens with the C64's rules: spaces do not count, a variable is known by
+its first two letters (`A%` becomes `A__I`), arrays without a `DIM` get one of 11 places before the
+first line, `DEF FN` is put in where `FN` is used, and expressions are written out with brackets in the
+C64's order (`^`, unary minus, `* /`, `+ -`, comparisons, `NOT`, `AND`, `OR`). Strings are PETSCII,
+one character a code; codes that are not plain characters become `C64_CHR$(n)`. The C64's own things
+become `C64 <Command>` (Print, Input, Poke, Sys, Wait ...) and `C64_` functions, carried out by
+`AmosRunner.C64Mode.cs`. `AmosMachine.C64` is set; `AmosStore` then keeps decimals in every variable
+but `__I` ones (which take `INT`'s whole number) and `AmosWholeDivision` is off, so `7/2` is 3.5, while
+true is still -1 and `AND`/`OR` work on bits.
+
+`C64Machine` is the C64: 64 KB of RAM, colour RAM, the VIC-II's and the CIAs' registers, banking by
+the processor port at `$01`, and the character ROM (`C64Font`, read from the C64 Pro Mono font). PRINT
+goes through its screen editor (`Out`, as the C64's CHROUT), which keeps its cursor, colour and screen
+page in the C64's own places (211, 214, 646, 648), and the keyboard is scanned once a frame into the
+keyboard buffer (631, 198) that GET and INPUT read. At every frame (`C64Present`, from `AmosPresent`)
+`C64Machine.Render` draws the picture from memory into AMOS screen 0, 384 x 272 with the border: text,
+multicolour, extended colour and bitmap modes, scrolling, and sprites with their collisions. The main
+loop adds `C64CyclesPerStatement` of the C64's time for each statement and lets a frame go by after
+a frame's worth (19656 cycles), which keeps the C64's BASIC speed; the raster line, TI and the CIA
+timers are worked out from that time.
+
+`C64Sound` (Core) plays the SID (`SidChip`). Each write carries the C64's time when the program made it,
+and the audio thread plays the writes that far apart, a little later. `SYS` runs the 6510 (`Mos6502`)
+on the program's thread a frame at a time, with interrupts from CIA 1's timer and the raster; a small
+stand-in for the KERNAL (as in `SidPlayer`'s `C64`) and `C64Machine.Trap` do the ROM routines machine
+code calls most (CHROUT, GETIN, PLOT, clearing the screen, STROUT). When a SYS leaves its own interrupt
+routine behind, the 6510 waits at an idle loop and its interrupts run on the audio thread through
+`IStosBackground`, as in STOS mode. A `.PRG` with machine code after its BASIC keeps it in the file:
+the import adds `' C64 memory: FILE.PRG` and `C64 Memory` loads the file at its address. The program
+itself is put at `$0801`. `C64Basic` reads and writes `.PRG` files (petcat's listing style,
+with `Petscii`'s `{clr}` names), and `D64Disk` reads `.D64` disk images.
+
 ## 5. A frame: from `WAIT VBL` to the screen
 
 Layers are `GpuLayer`s in `AmosGraphics.ActiveFrame`, each with one `WriteableBitmap` at the
@@ -610,6 +647,7 @@ The main groups:
 | 3D objects | `Scene3D.cs` (shapes, camera, drawing) and `AmosGraphics.ThreeD.cs` (the program's objects) |
 | AMOS mode | `AmosDialect.cs` (AMOS text to our statements), `AmosRunner.AmosMode.cs` (the commands), `AmosMachine.cs` (the screens); see 4.5 |
 | STOS mode | `StosDialect.cs` (STOS text to AMOS text), `AmosRunner.StosMode.cs` (the commands), `AmosMachine.Stos.cs` (the screens), `StosMachine.cs` (machine code); see 4.6 |
+| C64 mode | `C64Dialect.cs` (C64 BASIC to AMOS text), `AmosRunner.C64Mode.cs` (the commands), `C64Machine.cs` (memory, screen editor, VIC-II, SYS), `C64Basic.cs` and `C64Sound.cs` in Core; see 4.7 |
 | frame timing | `DisplayClock.cs`, `PresentFrame` / `LatchShownFrame`; measure with `AMOS_FRAMELOG` |
 | the synth's sound | `RenderDry`, `NextModulation`, `Oscillator`, `ApplyFilter` in `ChiptuneSynth.cs` |
 | a tracker effect | `ReadRow` / `TickEffects` in `ChiptuneSynth.Tracker.cs` |

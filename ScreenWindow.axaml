@@ -8,7 +8,11 @@
         WindowStartupLocation="CenterOwner"
         UseLayoutRounding="True">
     <Grid Name="GridControl" Background="Black" ClipToBounds="True" Focusable="True">
-        <Viewbox Stretch="Uniform" UseLayoutRounding="True">
+        <!-- The picture fills the window: in a 4:3 rectangle (Uniform round the 4:3 box), or all of
+             it (Fill); the game's own resolution is stretched into the box -->
+        <Viewbox Name="OuterBox" Stretch="Uniform" UseLayoutRounding="True">
+          <Border Width="1024" Height="768">
+           <Viewbox Stretch="Fill">
             <Grid Name="ScreenGrid" Background="Black">
                 <amosLikeBasic:AmosGpuView Name="ScreenControl"
                                            Focusable="True"
@@ -31,6 +35,8 @@
                          VerticalAlignment="Stretch"
                          HorizontalAlignment="Stretch"/>
             </Grid>
+           </Viewbox>
+          </Border>
         </Viewbox>
     </Grid>
 </Window>

@@ -75,6 +75,11 @@ public static class StosDialect
         var later = new Dictionary<string, List<int>>();
         var extensions = new SortedDictionary<string, List<int>>();
         bool markerDone = false;
+        // def fn name(a, b) = body: put in where fn name(x, y) is used
+        _fns = new Dictionary<string, (string[] Params, string Body)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var l in src)
+            foreach (Match dm in Regex.Matches(l, @"\bdef\s+fn\s+([A-Za-z_]\w*[$#]?)\s*(?:\(([^)]*)\))?\s*=\s*([^:]*)", RegexOptions.IgnoreCase))
+                _fns[dm.Groups[1].Value] = (dm.Groups[2].Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), dm.Groups[3].Value.Trim());
         for (int i = 0; i < src.Length; i++)
         {
             var line = src[i];
@@ -185,6 +190,9 @@ public static class StosDialect
         if (ext.Success) { ctx.Extension(ext.Groups[1].Value); return ""; }
 
         if (StartsWord(st, "let")) return ConvertStatement(st[3..].Trim(), ctx);
+        // def fn is put in where fn is used; x mouse = n moves the mouse, which is the computer's own
+        if (Regex.IsMatch(st, @"^def\s+fn\b", RegexOptions.IgnoreCase)) return "";
+        if (Regex.IsMatch(st, @"^[xy]\s+mouse\s*=", RegexOptions.IgnoreCase)) return "";
         // Files: open in #1,"f" / input #1,a,b / line input #1,a$ / print #1,x / close #1
         var op = Regex.Match(st, @"^open\s+(in|out)\s*#?\s*(.+?)\s*,\s*(.+)$", RegexOptions.IgnoreCase);
         if (op.Success)
@@ -286,6 +294,8 @@ public static class StosDialect
         ("dir next$", "STOS_DIRNEXT$(0)"), ("errn", "0"), ("errl", "0"), ("drive", "0"), ("language", "0"), ("accnb", "0"),
     ];
 
+    [ThreadStatic] private static Dictionary<string, (string[] Params, string Body)>? _fns;
+
     private static readonly string[] NoBrackets = ["jleft", "jright", "jup", "jdown", "fire", "joy"];
 
     private static readonly (string From, string To)[] Functions =
@@ -294,7 +304,7 @@ public static class StosDialect
         ("start", "STOS_START"), ("length", "STOS_LENGTH"), ("flip$", "STOS_FLIP$"), ("colour", "STOS_COLOUR"),
         ("deg", "STOS_DEG"), ("rad", "STOS_RAD"), ("tab", "STOS_TAB"), ("hunt", "STOS_HUNT"), ("varptr", "0*"),
         ("dir first$", "STOS_DIRFIRST$"), ("dir next$", "STOS_DIRNEXT$"), ("detect", "STOS_DETECT"), ("dreg", "STOS_DREG"), ("areg", "STOS_AREG"), ("psg", "STOS_PSG"), ("xgraphic", "STOS_XGRAPHIC"),
-        ("ygraphic", "STOS_YGRAPHIC"), ("xtext", "STOS_XTEXT"), ("ytext", "STOS_YTEXT"),
+        ("ygraphic", "STOS_YGRAPHIC"), ("lof", "STOS_LOF"), ("xtext", "STOS_XTEXT"), ("ytext", "STOS_YTEXT"),
     ];
 
     private static string Expression(string text, Context ctx)
@@ -324,6 +334,26 @@ public static class StosDialect
                     continue;
                 }
                 bool done = false;
+                var fnm = Regex.Match(rest, @"^fn\s+([A-Za-z_]\w*[$#]?)\s*", RegexOptions.IgnoreCase);
+                if (fnm.Success && _fns != null && _fns.TryGetValue(fnm.Groups[1].Value, out var def))
+                {
+                    int j = i + fnm.Length;
+                    var args = new List<string>();
+                    if (j < text.Length && text[j] == '(')
+                    {
+                        int close = Close(text, j);
+                        args = AmosDialect.SplitTopLevel(text[(j + 1)..close], ',');
+                        j = close + 1;
+                    }
+                    var body = def.Body;
+                    for (int k = 0; k < def.Params.Length; k++)
+                        body = Regex.Replace(body, @"(?<![\w$#])" + Regex.Escape(def.Params[k]) + @"(?![\w$#])", "\u0001" + k + "\u0002", RegexOptions.IgnoreCase);
+                    for (int k = 0; k < def.Params.Length; k++)
+                        body = body.Replace("\u0001" + k + "\u0002", "(" + (k < args.Count ? args[k].Trim() : "0") + ")");
+                    sb.Append('(').Append(Expression(body, ctx)).Append(')');
+                    i = j;
+                    continue;
+                }
                 foreach (var (from, to) in Values)
                     if (MatchesWord(rest, from) && !Regex.IsMatch(rest[from.Length..], @"^\s*\("))
                     {
@@ -344,6 +374,7 @@ public static class StosDialect
                         int close = Close(text, open);
                         var inner = text[(open + 1)..close];
                         inner = Regex.Replace(inner, @"\bto\b", ",", RegexOptions.IgnoreCase);
+                        if (to == "STOS_LOF") inner = inner.Replace("#", "");
                         sb.Append(to).Append('(').Append(Expression(inner, ctx)).Append(')');
                         i = close + 1;
                         done = true;

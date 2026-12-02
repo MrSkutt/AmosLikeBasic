@@ -24,10 +24,11 @@
                     <MenuItem Header="AMOS Like Basic program" Tag="basic" Click="NewProject_OnClick"/>
                     <MenuItem Header="AMOS program (AMOS mode)" Tag="amos" Click="NewProject_OnClick"/>
                     <MenuItem Header="STOS program (STOS mode)" Tag="stos" Click="NewProject_OnClick"/>
+                    <MenuItem Header="C64 program (C64 mode)" Tag="c64" Click="NewProject_OnClick"/>
                 </MenuItem>
                 <MenuItem Header="Open..." Click="OpenProject_OnClick"/>
-                <MenuItem Header="Import AMOS or STOS program..." Click="ImportAmos_OnClick"/>
-                <MenuItem Header="Export as AMOS or STOS file..." Click="ExportAmos_OnClick"/>
+                <MenuItem Header="Import AMOS, STOS or C64 program..." Click="ImportAmos_OnClick"/>
+                <MenuItem Header="Export as AMOS, STOS or C64 file..." Click="ExportAmos_OnClick"/>
                 <MenuItem Header="Examples" Name="ExamplesMenuItem"/>
                 <MenuItem Header="Save" Click="SaveProject_OnClick"/>
                 <MenuItem Header="Save as..." Click="SaveAsProject_OnClick"/>
@@ -73,8 +74,9 @@
                     <TextBlock Name="FileNameText" Text="Untitled" Foreground="Black" FontWeight="Bold" VerticalAlignment="Center"/>
                     <TextBlock Text="v1.0" Foreground="#666" VerticalAlignment="Center" FontSize="10"/>
                     <!-- Which language the program follows: AMOS Like Basic, AMOS mode or STOS mode -->
-                    <Border Name="ModeBadge" Background="#333" CornerRadius="3" Padding="6,1" VerticalAlignment="Center"
-                            ToolTip.Tip="The first line of the program chooses the mode: ' AMOS mode or ' STOS mode">
+                    <Border Name="ModeBadge" Background="#333" CornerRadius="3" Padding="6,1" VerticalAlignment="Center" Cursor="Hand"
+                            PointerPressed="ModeBadge_OnPointerPressed"
+                            ToolTip.Tip="Click to choose the mode: AMOS Like Basic, AMOS, STOS or C64. The program's first line keeps it">
                         <TextBlock Name="ModeText" Text="AMOS LIKE BASIC" Foreground="White" FontSize="11" FontWeight="Bold"/>
                     </Border>
                 </StackPanel>

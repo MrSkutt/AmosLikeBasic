@@ -24,6 +24,7 @@ public partial class ScreenWindow : Window
     public ScreenWindow()
     {
         InitializeComponent();
+        ScreenControl.ShapeChanged += lock43 => OuterBox.Stretch = lock43 ? Avalonia.Media.Stretch.Uniform : Avalonia.Media.Stretch.Fill;
         var amosFont = new FontFamily(ScreenDrawOperation.ConsoleFont);
         Console.FontFamily = amosFont;
         

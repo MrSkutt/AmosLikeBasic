@@ -722,6 +722,7 @@ SCREEN OFF layer
 SCREEN ALPHA layer, value
 SCREEN FADE layer, target, frames
 SCREEN CRT on [, lines [, curve [, mask [, vignette [, brightness [, softness]]]]]]
+SCREEN FRAME "name"
 SCREEN FRAME "file"
 SCREEN FRAME OFF
 w = SCREEN WIDTH
@@ -736,7 +737,7 @@ h = SCREEN HEIGHT
 | `SCREEN ALPHA` | the layer's transparency, 0 (invisible) – 255 |
 | `SCREEN FADE` | fades smoothly to the target value over that many frames |
 | `SCREEN CRT` | 1 = CRT effect, 0 = off; lines, curve, mask, vignette and softness 0 – 100, brightness in percent (122 is the standard) |
-| `SCREEN FRAME` | the game shown in a monitor: a picture with a see-through glass in its middle, the game picture fills the glass and the monitor is fitted to its shape; `OFF` takes it away |
+| `SCREEN FRAME` | the game shown in a monitor that fills the window: `"C64"`, `"Atari"`, `"TV"` or `"VGA"`, or a picture with a see-through glass in its middle; the game picture fills the glass; `OFF` takes it away |
 | `SCREEN WIDTH` / `HEIGHT` | functions: the game's resolution, as `SCREEN width, height` set it (640 and 480 if it has not been set). It is the same whatever the size of the window or full screen |
 
 ### SCROLL

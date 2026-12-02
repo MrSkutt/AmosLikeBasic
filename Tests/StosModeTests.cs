@@ -281,6 +281,19 @@ public class StosModeTests
         Assert.Equal("Screen", banks[0].Kind);
     }
 
+    [AvaloniaFact]
+    public void Def_fn_lof_and_moving_the_mouse_work()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "stos-lof.dat").Replace('\\', '/');
+        File.WriteAllText(file, "12345");
+        var (r, v) = Stos("10 def fn area (w,h) = w*h+1\n" +
+                          "20 a=fn area (3,4) : x mouse = 160 : y mouse = 100\n" +
+                          "30 open in #1,\"" + file + "\" : l = lof (#1)\n");
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.Equal(13, V(v, "a"));
+        Assert.Equal(5, V(v, "l"));
+    }
+
     [Fact]
     public void A_STOS_listing_is_imported_in_STOS_mode()
     {

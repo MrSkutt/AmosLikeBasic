@@ -292,7 +292,7 @@ public class MonitorFrameTests
     {
         var g = new AmosGraphics();
         Assert.Null(g.SetFrame(Path.Combine(Repo.Root, "Graphics/Frames/C64Monitor.png")));
-        Assert.Equal(new SkiaSharp.SKRectI(49, 52, 591, 397), g.Frame!.Glass);
+        Assert.Equal(new SkiaSharp.SKRectI(49, 52, 591, 397), ((PictureMonitor)g.Frame!).Glass);
         Assert.NotNull(g.SetFrame(Path.Combine(Repo.Root, "Graphics/font.png")));   // no glass in its middle
         Assert.Null(g.SetFrame(null));
         Assert.Null(g.Frame);
@@ -323,5 +323,46 @@ public class MonitorFrameTests
             var edge = f.GetPixel(x, 240);
             Assert.True(edge.Red > 200 && edge.Green < 60, $"x {x}: {edge}");
         }
+    }
+
+    // The monitors that come with AMOS Like Basic are drawn at the window's size: the glass is 4:3 when
+    // locked, and the case fills the window when not
+    [AvaloniaFact]
+    public void The_drawn_monitors_have_a_4_3_glass_or_fill_the_window()
+    {
+        var dir = Environment.GetEnvironmentVariable("MONITOR_PNG_DIR");
+        foreach (var (name, _) in MonitorFrame.BuiltIn)
+        {
+            var monitor = MonitorFrame.Named(name)!;
+            foreach (var (w, h, lock43) in new[] { (1600, 900, true), (1600, 900, false), (800, 1000, false), (1024, 768, true) })
+            {
+                using var bitmap = new SkiaSharp.SKBitmap(w, h);
+                using var canvas = new SkiaSharp.SKCanvas(bitmap);
+                canvas.Clear(SkiaSharp.SKColors.Magenta);
+                var window = new SkiaSharp.SKRect(0, 0, w, h);
+                var glass = monitor.Draw(canvas, window, lock43, g =>
+                {
+                    using var red = new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.Red };
+                    canvas.DrawRect(g, red);
+                });
+                canvas.Flush();
+                if (lock43) Assert.True(Math.Abs(glass.Width / glass.Height - 4f / 3) < 0.01f, $"{name} {w}x{h}: {glass}");
+                Assert.True(glass.Width > w * 0.55f && glass.Height > h * 0.55f, $"{name} {w}x{h}: {glass}");
+                // Nothing is left of the background, at the edges or round the glass
+                foreach (var (x, y) in new[] { (0, 0), (w - 1, h - 1), (w / 2, 1), (1, h / 2) })
+                    Assert.NotEqual(SkiaSharp.SKColors.Magenta, bitmap.GetPixel(x, y));
+                var middle = bitmap.GetPixel((int)glass.MidX, (int)glass.MidY);
+                Assert.True(middle.Red > 200 && middle.Green < 60, $"{name}: {middle}");
+                if (dir != null)
+                {
+                    using var data = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 90);
+                    File.WriteAllBytes(Path.Combine(dir, $"{name}_{w}x{h}_{(lock43 ? "43" : "free")}.png"), data.ToArray());
+                }
+            }
+        }
+        Assert.NotNull(new AmosGraphics().SetFrame("NoSuchMonitor"));
+        var gfx = new AmosGraphics();
+        Assert.Null(gfx.SetFrame("tv"));
+        Assert.Equal("TV", gfx.Frame!.File);
     }
 }

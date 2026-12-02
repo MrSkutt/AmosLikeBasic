@@ -81,6 +81,8 @@ public static class AmosDialect
         "stos move x", "stos move y", "stos move on", "stos move off", "stos move freeze", "stos anim on",
         "stos anim off", "stos anim freeze", "stos anim", "stos limit sprite", "stos limit mouse", "stos square",
         "stos dreg", "stos areg", "stos call", "stos copy", "stos fill",
+        // C64 mode's own (C64Dialect, AmosRunner.C64Mode.cs)
+        "c64 print", "c64 input", "c64 poke", "c64 sys", "c64 wait", "c64 time", "c64 end", "c64 stop", "c64 syntax", "c64 memory",
     ];
 
     private static readonly (string Phrase, int Kind)[] AllKeywords =
@@ -569,7 +571,27 @@ public static class AmosDialect
             sb.Append(c);
             i++;
         }
-        return Regex.Replace(sb.ToString(), @"\s{2,}", " ").Trim();
+        return CollapseSpaces(sb.ToString()).Trim();
+    }
+
+    // Runs of spaces become one, outside strings: a string keeps its spaces
+    private static string CollapseSpaces(string s)
+    {
+        var o = new StringBuilder(s.Length);
+        bool q = false;
+        for (int i = 0; i < s.Length; i++)
+        {
+            char c = s[i];
+            if (c == '"') q = !q;
+            if (!q && char.IsWhiteSpace(c))
+            {
+                if (o.Length > 0 && o[^1] == ' ') continue;
+                o.Append(' ');
+                continue;
+            }
+            o.Append(c);
+        }
+        return o.ToString();
     }
 
     // The Else of the If a one-line If's rest belongs to: an If in between takes the next Else

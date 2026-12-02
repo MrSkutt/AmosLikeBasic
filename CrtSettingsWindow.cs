@@ -21,6 +21,7 @@ public class CrtSettingsWindow : Window
     private readonly TextBox _basicLine;
     private readonly CheckBox _frameOn;
     private readonly ComboBox _frames;
+    private readonly CheckBox _lock43;
     private readonly string[] _frameFiles;
     private bool _updating;
 
@@ -99,15 +100,18 @@ public class CrtSettingsWindow : Window
         }
         panel.Children.Add(grid);
 
-        // A monitor round the picture: the pictures in Graphics/Frames, each with a see-through glass
-        _frameFiles = FrameFiles();
+        // A monitor round the picture: the ones that come with AMOS Like Basic, then the pictures in
+        // Graphics/Frames, each with a see-through glass
+        _frameFiles = MonitorFrame.BuiltIn.Select(m => m.Name).Concat(FrameFiles()).ToArray();
         _frameOn = new CheckBox { Content = "Monitor frame", IsChecked = gfx.Frame != null, FontWeight = FontWeight.Bold, Margin = new Thickness(0, 6, 0, 0) };
-        ToolTip.SetTip(_frameOn, "The picture shown in a monitor, which is fitted to the picture's shape; the monitor is not touched by the CRT effect");
+        ToolTip.SetTip(_frameOn, "The picture shown in a monitor that fills the window; the monitor is not touched by the CRT effect");
         _frames = new ComboBox
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            ItemsSource = _frameFiles.Select(f => System.IO.Path.GetFileNameWithoutExtension(f)).ToList(),
-            SelectedIndex = Math.Max(0, Array.FindIndex(_frameFiles, f => f == gfx.Frame?.File)),
+            ItemsSource = MonitorFrame.BuiltIn.Select(m => m.Title)
+                .Concat(_frameFiles.Skip(MonitorFrame.BuiltIn.Length).Select(f => System.IO.Path.GetFileNameWithoutExtension(f) + " (picture)"))
+                .ToList(),
+            SelectedIndex = Math.Max(0, Array.FindIndex(_frameFiles, f => f.Equals(gfx.Frame?.File, StringComparison.OrdinalIgnoreCase))),
             IsEnabled = _frameFiles.Length > 0
         };
         _frameOn.IsEnabled = _frameFiles.Length > 0;
@@ -118,6 +122,18 @@ public class CrtSettingsWindow : Window
         Grid.SetColumn(_frames, 1);
         frameRow.Children.Add(_frames);
         panel.Children.Add(frameRow);
+
+        // The picture's shape: a 4:3 monitor's, or the window's, whatever the game's resolution
+        _lock43 = new CheckBox { Content = "Lock the picture to 4:3", IsChecked = gfx.Lock43, Margin = new Thickness(0, 2, 0, 0) };
+        ToolTip.SetTip(_lock43, "On: the picture is as big as a 4:3 monitor that fits the window. Off: it fills the whole window");
+        _lock43.IsCheckedChanged += (_, _) =>
+        {
+            if (_updating) return;
+            _gfx.Lock43 = _lock43.IsChecked == true;
+            CrtConfig.Save(_gfx);
+            _redraw();
+        };
+        panel.Children.Add(_lock43);
 
         panel.Children.Add(new TextBlock { Text = "The same in a program:", FontSize = 11, Margin = new Thickness(0, 6, 0, 0) });
         _basicLine = new TextBox { IsReadOnly = true, FontFamily = new FontFamily("Courier New, Monospace"), FontSize = 13 };
@@ -222,6 +238,7 @@ public static class CrtConfig
         public bool On { get; set; }
         public float[] Values { get; set; } = Array.Empty<float>();
         public string? Frame { get; set; }
+        public bool Lock43 { get; set; } = true;
     }
 
     private static string SettingsFile =>
@@ -235,6 +252,7 @@ public static class CrtConfig
             var s = System.Text.Json.JsonSerializer.Deserialize<Settings>(System.IO.File.ReadAllText(SettingsFile));
             if (s == null) return;
             gfx.CrtEnabled = s.On;
+            gfx.Lock43 = s.Lock43;
             if (s.Values.Length > 0) gfx.SetCrtPercentages(s.Values);
             if (s.Frame != null && gfx.SetFrame(s.Frame) != null) gfx.SetFrame(null);   // the picture is gone
         }
@@ -245,7 +263,7 @@ public static class CrtConfig
     {
         try
         {
-            var s = new Settings { On = gfx.CrtEnabled, Values = gfx.CrtPercentages(), Frame = gfx.Frame?.File };
+            var s = new Settings { On = gfx.CrtEnabled, Values = gfx.CrtPercentages(), Frame = gfx.Frame?.File, Lock43 = gfx.Lock43 };
             System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(SettingsFile)!);
             System.IO.File.WriteAllText(SettingsFile, System.Text.Json.JsonSerializer.Serialize(s,
                 new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));

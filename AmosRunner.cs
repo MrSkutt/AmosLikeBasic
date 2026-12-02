@@ -490,6 +490,15 @@ public static partial class AmosRunner
         Amos = null;
         // STOS mode: a STOS program is made an AMOS one first, line for line (StosDialect)
         List<string>? stosWarnings = null;
+        // C64 mode: a C64 BASIC program is made an AMOS one first, line for line (C64Dialect)
+        List<string>? c64Warnings = null;
+        string c64Text = programText;
+        if (C64Dialect.IsC64(programText))
+        {
+            var c = C64Dialect.ToAmos(programText);
+            programText = c.Program;
+            c64Warnings = c.Warnings;
+        }
         if (StosDialect.IsStos(programText))
         {
             var st = StosDialect.ToAmos(programText);
@@ -517,12 +526,28 @@ public static partial class AmosRunner
                     if (StosSounds is { } snd) { snd.Silence(); ChiptuneSynth.PlayChipMusic(null); }
                 });
             }
+            if (c64Warnings != null)
+            {
+                EnsureC64Builtins();
+                Amos.C64 = new C64Machine();
+                C64Start(Amos, graphics, c64Text);
+                foreach (var w in c64Warnings) await appendLineAsync(w);
+                var c64 = Amos.C64;
+                token.Register(() =>
+                {
+                    c64.SysStop();
+                    if (c64.Sound is { } snd) { snd.Background = null; snd.Silence(); ChiptuneSynth.PlayChipMusic(null); }
+                });
+            }
             foreach (var w in tr.Warnings) await appendLineAsync(w);
         }
 
         var lines = programText.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
 
         _programStartTime = DateTime.UtcNow;
+        // Files a program before this one left open are closed, so that it can open its own
+        foreach (var f in _openFiles.Values) { try { f.Reader?.Dispose(); f.Writer?.Dispose(); } catch (IOException) { } }
+        _openFiles.Clear();
         DisplayClock.StartRun();
         
         GamepadManager.Start();
@@ -1349,7 +1374,13 @@ public static partial class AmosRunner
 
             // STOS mode: a frame goes by now and then even without wait vbl, as the ST's interrupt did.
             // STOS's lines are counted (a new line, or the same one again, as a loop on one line does)
-            if (Amos is { Stos: true })
+            if (Amos is { C64: { } c64Now })
+            {
+                // C64 mode: the C64's BASIC takes its time, and a frame goes by after a fiftieth of it
+                c64Now.Cycle += C64CyclesPerStatement * Math.Max(1, preparedLine.Commands.Length);
+                if (c64Now.Cycle >= C64Machine.FrameCycles) await AmosFrameAsync(graphics, onGraphicsChanged, token);
+            }
+            else if (Amos is { Stos: true })
             {
                 if (ln != stosLastLine || pc <= stosLastPc) StosLinesSinceFrame++;
                 stosLastLine = ln;
@@ -4873,7 +4904,7 @@ public static partial class AmosRunner
                     throw new DivideByZeroException("Division by zero");
 
                 double num = Convert.ToDouble(res, CultureInfo.InvariantCulture);
-                res = AmosIntegers && IsWhole(num) && IsWhole(div) ? Math.Truncate(num / div) : num / div;
+                res = AmosWholeDivision && IsWhole(num) && IsWhole(div) ? Math.Truncate(num / div) : num / div;
             } 
             // ✅ ADD THESE LINES HERE (before "else break"):
             else if (t.TryConsumeWord("MOD")) {

@@ -135,6 +135,10 @@ public static partial class AmosRunner
                     return Path.Combine(ResourceLoader.ProjectFolder ?? ".", f.TrimStart('/'));
                 }
             }),
+            // lof(#1): how long the file open on a channel is
+            ["STOS_LOF"] = new(1, 1, (a, _) =>
+                _openFiles.TryGetValue(Round(a[0]), out var ch) && ch.Reader != null ? (double)ch.Reader.BaseStream.Length
+                : _openFiles.TryGetValue(Round(a[0]), out var cw) && File.Exists(cw.FilePath) ? new FileInfo(cw.FilePath).Length : 0.0),
             ["STOS_BIT"] = new(1, 1, (a, _) => (double)(1L << (Round(a[0]) & 31))),
             // A 32-bit long turned left by n bits (right when n is negative)
             ["STOS_ROL"] = new(2, 2, (a, _) =>

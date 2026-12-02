@@ -507,7 +507,7 @@ public static partial class AmosRunner
             // AMOS mode: decimal numbers (float, see AmosRunner.AmosMode.cs) divide as decimals,
             // whole numbers as whole numbers
             if (a is float || b is float) return (float)(n / div);
-            if (AmosIntegers && IsWhole(n) && IsWhole(div)) return Math.Truncate(n / div);
+            if (AmosWholeDivision && IsWhole(n) && IsWhole(div)) return Math.Truncate(n / div);
             return n / div;
         }
     }

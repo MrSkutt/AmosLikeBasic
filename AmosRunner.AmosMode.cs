@@ -26,10 +26,20 @@ public static partial class AmosRunner
     // decimals, decimal numbers (A#, 2.5, Sin) are floats, single precision as in AMOS. An
     // operation with a float in it gives a float; one with only whole numbers a whole number.
     internal static bool AmosIntegers => Amos != null;
+    // C64 mode has AMOS mode's truth (-1) and bits, but its numbers all have decimals: 7 / 2 is 3.5
+    internal static bool AmosWholeDivision => Amos is { C64: null };
 
     internal static object AmosStore(string name, object value)
     {
         if (Amos == null || value is string || name.EndsWith('$')) return value;
+        // C64 mode: A% holds whole numbers (as INT gives them), every other variable any number
+        if (Amos.C64 != null)
+        {
+            if (!name.Contains("__I")) return value is float f0 ? (double)f0 : value;
+            double d0 = Math.Floor(Num(value));
+            if (d0 < -32768 || d0 > 32767) throw new Exception("?ILLEGAL QUANTITY  ERROR");
+            return d0;
+        }
         if (name.Contains("__F")) return value is float ? value : (float)Num(value);
         return value is double d ? Math.Truncate(d) : value is float f ? Math.Truncate((double)f) : value;
     }
@@ -58,7 +68,7 @@ public static partial class AmosRunner
             ["AMOS_RND"] = new(1, 1, (a, _) => Math.Floor(_rng.NextDouble() * (Math.Max(0, Num(a[0])) + 1))),
             ["AMOS_QSIN"] = new(2, 2, (a, _) => Math.Truncate(Num(a[1]) * Math.Sin(Num(a[0]) * Math.PI / 512))),
             ["AMOS_QCOS"] = new(2, 2, (a, _) => Math.Truncate(Num(a[1]) * Math.Cos(Num(a[0]) * Math.PI / 512))),
-            ["AMOS_FLT"] = new(1, 1, (a, _) => (float)Num(a[0])),
+            ["AMOS_FLT"] = new(1, 1, (a, _) => Amos?.C64 != null ? Num(a[0]) : (object)(float)Num(a[0])),
             ["AMOS_SIN"] = new(1, 1, (a, _) => (float)Math.Sin(AmosAngleIn(a[0]))),
             ["AMOS_COS"] = new(1, 1, (a, _) => (float)Math.Cos(AmosAngleIn(a[0]))),
             ["AMOS_TAN"] = new(1, 1, (a, _) => (float)Math.Tan(AmosAngleIn(a[0]))),
@@ -217,6 +227,7 @@ public static partial class AmosRunner
         amos.TickAmal();
         amos.TickStosSprites();
         StosLinesSinceFrame = 0;
+        if (amos.C64 != null) C64Present(amos, amos.C64);
         if (amos.Order.Count == 0) return;
         // The game is as big as the screens shown: exactly so at the first frame, and it only grows after
         var (lw, lh) = amos.Layout(exact: amos.Frames <= 1);
@@ -270,6 +281,11 @@ public static partial class AmosRunner
             return s;
         }
 
+        if (key.StartsWith("C64", StringComparison.Ordinal) && amos.C64 != null)
+        {
+            await RunC64CommandAsync(amos.C64, key, parts, Val, graphics, onGraphicsChanged, token);
+            return;
+        }
         if (key.StartsWith("STOS", StringComparison.Ordinal))
         {
             await RunStosCommandAsync(amos, key, rest, parts, Val, e => EvalValue(e, vars, ln, getInkey, isKeyDown, graphics),

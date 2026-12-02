@@ -784,6 +784,7 @@ public partial class MainWindow : Window
         var statsTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         statsTimer.Tick += (_, _) => UpdateScreenTitle(_gfx.TakeFrameStats());
         statsTimer.Start();
+        EnsureModeLine();
         var program = Editor.Text ?? string.Empty;
         _assist.ClearError();
         _debugVars = new DebugVariables();
@@ -1130,22 +1131,87 @@ public partial class MainWindow : Window
         //if (_screenWindow?.Console != null) _screenWindow.Console.Text = "";
     }
 
-    // The mode the program runs in, from its first line
+    // The mode the program runs in. Its first line chooses it (' AMOS mode, ' STOS mode, ' C64 mode),
+    // and the editor keeps it when that line is deleted, even with all the program: only the mode
+    // badge's menu, a new project or opening one changes it. The line is put back before the program
+    // is run, saved or exported.
+    private string _mode = "";
     private string _shownMode = "";
+
+    private static readonly (string Mode, string Title, string Marker, Color Colour)[] Modes =
+    {
+        ("", "AMOS LIKE BASIC", "", Color.FromRgb(0x33, 0x33, 0x33)),
+        ("AMOS", "AMOS MODE", AmosDialect.Marker + ": this program follows AMOS Professional's rules", Color.FromRgb(0xB0, 0x30, 0x30)),
+        ("STOS", "STOS MODE", StosDialect.Marker + ": this program follows STOS BASIC's rules", Color.FromRgb(0x1E, 0x5A, 0xA8)),
+        ("C64", "C64 MODE", C64Dialect.Marker + ": this program follows Commodore 64 BASIC's rules", Color.FromRgb(0x4A, 0x40, 0xB0)),
+    };
+
+    // The mode the first line of text asks for, or null when it has no mode line
+    private static string? ModeOf(string text) =>
+        C64Dialect.IsC64(text) ? "C64" : StosDialect.IsStos(text) ? "STOS" : AmosDialect.IsAmos(text) ? "AMOS" : null;
+
+    // A new program in the editor (new, opened, imported): its own first line decides
+    private void ResetMode()
+    {
+        _mode = ModeOf(Editor.Text ?? "") ?? "";
+        UpdateModeBadge();
+    }
 
     private void UpdateModeBadge()
     {
         // Only the top matters, so long programs are not split up at every key
         var text = Editor.Document is { } doc ? doc.GetText(0, Math.Min(doc.TextLength, 2000)) : "";
-        string mode = StosDialect.IsStos(text) ? "STOS" : AmosDialect.IsAmos(text) ? "AMOS" : "";
-        if (mode == _shownMode && ModeText.Text != null) return;
-        _shownMode = mode;
-        (ModeText.Text, ModeBadge.Background) = mode switch
+        if (ModeOf(text) is { } asked) _mode = asked;
+        if (_mode == _shownMode && ModeText.Text != null) return;
+        _shownMode = _mode;
+        var m = Modes.First(x => x.Mode == _mode);
+        ModeText.Text = m.Title;
+        ModeBadge.Background = new SolidColorBrush(m.Colour);
+    }
+
+    // The mode's first line back at the top if it has been deleted
+    private void EnsureModeLine()
+    {
+        if (_mode == "" || Editor.Document == null) return;
+        var text = Editor.Document.GetText(0, Math.Min(Editor.Document.TextLength, 2000));
+        if (ModeOf(text) == _mode) return;
+        Editor.Document.Insert(0, Modes.First(x => x.Mode == _mode).Marker + "\n");
+    }
+
+    // The mode badge's menu: the mode chosen by hand, which changes the program's first line
+    private void ModeBadge_OnPointerPressed(object? sender, Avalonia.Input.PointerPressedEventArgs e)
+    {
+        var menu = new ContextMenu();
+        foreach (var m in Modes)
         {
-            "STOS" => ("STOS MODE", new SolidColorBrush(Color.FromRgb(0x1E, 0x5A, 0xA8))),
-            "AMOS" => ("AMOS MODE", new SolidColorBrush(Color.FromRgb(0xB0, 0x30, 0x30))),
-            _ => ("AMOS LIKE BASIC", new SolidColorBrush(Color.FromRgb(0x33, 0x33, 0x33))),
-        };
+            var item = new MenuItem { Header = m.Title, Icon = m.Mode == _mode ? new TextBlock { Text = "✓" } : null };
+            var mode = m.Mode;
+            item.Click += (_, _) => ChooseMode(mode);
+            menu.Items.Add(item);
+        }
+        menu.Open(ModeBadge);
+        e.Handled = true;
+    }
+
+    private void ChooseMode(string mode)
+    {
+        if (Editor.Document is not { } doc) return;
+        // Take away the mode line there is, then put in the new one
+        var top = doc.GetText(0, Math.Min(doc.TextLength, 2000));
+        if (ModeOf(top) != null)
+        {
+            foreach (var line in doc.Lines)
+            {
+                var t = doc.GetText(line);
+                if (t.Trim().Length == 0) continue;
+                doc.Remove(line.Offset, line.TotalLength);
+                break;
+            }
+        }
+        _mode = mode;
+        if (mode != "") doc.Insert(0, Modes.First(x => x.Mode == mode).Marker + "\n");
+        UpdateModeBadge();
+        _ = AppendConsoleLineAsync($"The program now runs in {Modes.First(x => x.Mode == mode).Title.ToLowerInvariant()}.");
     }
 
     private void UpdateTitleBar()
@@ -1170,6 +1236,7 @@ public partial class MainWindow : Window
         {
             "amos" => AmosDialect.Marker + ": this program follows AMOS Professional's rules\nScreen Open 0,320,256,16,Lowres\nCls 0\n",
             "stos" => StosDialect.Marker + ": this program follows STOS BASIC's rules\n10 mode 0 : key off : curs off : hide\n20 cls\n",
+            "c64" => C64Dialect.Marker + ": this program follows Commodore 64 BASIC's rules\n10 PRINT \"{CLR}\"\n",
             _ => "",
         };
         _currentProjectFile = null; // Reset the file reference
@@ -1189,7 +1256,7 @@ public partial class MainWindow : Window
         Editor.TextArea.Caret.BringCaretToView();
         _isDirty = false;
         UpdateTitleBar(); // Update to "Untitled"
-        UpdateModeBadge();
+        ResetMode();
         Editor.Focus();
     }
 
@@ -1214,6 +1281,7 @@ public partial class MainWindow : Window
 
         try 
         {
+            EnsureModeLine();
             var project = _gfx.ExportProject(Editor.Text ?? string.Empty);
             using var stream = await file.OpenWriteAsync();
             await AmosProjectSerializer.SaveAsync(stream, project);
@@ -1245,6 +1313,7 @@ public partial class MainWindow : Window
 
         try 
         {
+            EnsureModeLine();
             var project = _gfx.ExportProject(Editor.Text ?? string.Empty);
             using var stream = await file.OpenWriteAsync();
             await AmosProjectSerializer.SaveAsync(stream, project);
@@ -1274,12 +1343,13 @@ public partial class MainWindow : Window
     {
         var sp = StorageProvider;
         if (sp is null) return;
+        EnsureModeLine();
         var text = Editor.Text ?? "";
         var folder = _currentProjectFile?.Path.LocalPath is { Length: > 0 } pp ? Path.GetDirectoryName(pp) : _importFolder;
         try
         {
             var (data, ext, notes) = AmosImport.Export(text, folder);
-            string kind = ext == ".BAS" ? "STOS" : "AMOS";
+            string kind = ext == ".BAS" ? "STOS" : ext == ".PRG" ? "C64" : "AMOS";
             var baseName = _importName ?? Path.GetFileNameWithoutExtension(_currentProjectFile?.Name ?? "program");
             var path = await SaveDialog.AskPathAsync(sp, new FilePickerSaveOptions
             {
@@ -1303,12 +1373,12 @@ public partial class MainWindow : Window
         if (sp is null) return;
         var files = await sp.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Import AMOS or STOS program",
+            Title = "Import AMOS, STOS or C64 program",
             AllowMultiple = false,
             SuggestedStartLocation = await Workspace.StartFolderAsync(sp, WorkspaceFolder.Projects),
             FileTypeFilter =
             [
-                new FilePickerFileType("AMOS or STOS program, or a disk") { Patterns = ["*.amos", "*.AMOS", "*.amo", "*.asc", "*.ASC", "*.txt", "*.adf", "*.ADF", "*.bas", "*.BAS", "*.st", "*.ST", "*.msa", "*.MSA"] }
+                new FilePickerFileType("AMOS, STOS or C64 program, or a disk") { Patterns = ["*.amos", "*.AMOS", "*.amo", "*.asc", "*.ASC", "*.txt", "*.adf", "*.ADF", "*.bas", "*.BAS", "*.st", "*.ST", "*.msa", "*.MSA", "*.prg", "*.PRG", "*.d64", "*.D64"] }
             ]
         });
         var file = files.FirstOrDefault();
@@ -1317,14 +1387,19 @@ public partial class MainWindow : Window
         {
             // An Amiga or ST disk: its files go into a folder next to it, and then the program is chosen
             var diskExt = Path.GetExtension(path).ToLowerInvariant();
-            if (diskExt is ".adf" or ".st" or ".msa")
+            if (diskExt is ".adf" or ".st" or ".msa" or ".d64")
             {
                 var target = Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path));
-                var folder = diskExt == ".adf" ? AdfDisk.Extract(path, target) : StDisk.Extract(path, target);
+                var folder = diskExt == ".adf" ? AdfDisk.Extract(path, target) : diskExt == ".d64" ? D64Disk.Extract(path, target) : StDisk.Extract(path, target);
                 var programs = AmosImport.FindPrograms(folder);
-                await AppendConsoleLineAsync($"The disk's files were copied to {folder} ({programs.Count} AMOS or STOS program(s)).");
+                await AppendConsoleLineAsync($"The disk's files were copied to {folder} ({programs.Count} BASIC program(s)).");
                 if (programs.Count == 0)
                 {
+                    if (diskExt == ".d64")
+                    {
+                        await AppendConsoleLineAsync("There is no BASIC program on the disk, only machine code (or programs packed to start with SYS), which C64 mode cannot import.");
+                        return;
+                    }
                     int exe = AmosImport.CountExecutables(folder);
                     await AppendConsoleLineAsync(exe > 0
                         ? $"There is no AMOS or STOS program on the disk, only {exe} ready-made program(s), made with a compiler or another language. Only the BASIC's own programs (.AMOS, .BAS) can be imported."
@@ -1339,13 +1414,14 @@ public partial class MainWindow : Window
                         Title = "Which program on the disk?",
                         AllowMultiple = false,
                         SuggestedStartLocation = await sp.TryGetFolderFromPathAsync(Path.GetDirectoryName(programs[0])!),
-                        FileTypeFilter = [new FilePickerFileType("AMOS or STOS program") { Patterns = ["*.amos", "*.AMOS", "*.Amos", "*.asc", "*.bas", "*.BAS"] }]
+                        FileTypeFilter = [new FilePickerFileType("AMOS, STOS or C64 program") { Patterns = ["*.amos", "*.AMOS", "*.Amos", "*.asc", "*.bas", "*.BAS", "*.prg", "*.PRG"] }]
                     });
                     if (picked.FirstOrDefault()?.Path.LocalPath is not { Length: > 0 } chosen) return;
                     path = chosen;
                 }
             }
             Editor.Text = AmosImport.ReadProgram(path, out var notes);
+            ResetMode();
             foreach (var note in notes) await AppendConsoleLineAsync(note);
             _currentProjectFile = null;
             _importFolder = Path.GetDirectoryName(path);
@@ -1355,7 +1431,7 @@ public partial class MainWindow : Window
             _breakpoints.Clear();
             Editor.TextArea.Caret.Offset = 0;
             Editor.TextArea.Caret.BringCaretToView();
-            var mode = StosDialect.IsStos(Editor.Text) ? "STOS" : "AMOS";
+            var mode = C64Dialect.IsC64(Editor.Text) ? "C64" : StosDialect.IsStos(Editor.Text) ? "STOS" : "AMOS";
             await AppendConsoleLineAsync($"Imported {Path.GetFileName(path)} in {mode} mode. Save it as a project in the same folder, so that it finds its files.");
         }
         catch (Exception ex) { await AppendConsoleLineAsync($"ERROR importing: {ex.Message}"); }
@@ -1442,6 +1518,7 @@ public partial class MainWindow : Window
                 ?? throw new InvalidDataException("Invalid project file");
 
             Editor.Text = project.ProgramText ?? string.Empty;
+            ResetMode();
 
             _currentProjectFile = file;
 
@@ -1489,6 +1566,7 @@ public partial class MainWindow : Window
                 ?? throw new InvalidDataException("Invalid project file");
 
             Editor.Text = project.ProgramText ?? string.Empty;
+            ResetMode();
 
             // Create an IStorageFile reference from the path
             _currentProjectFile = await StorageProvider.TryGetFileFromPathAsync(filePath);
