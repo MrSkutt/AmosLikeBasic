@@ -80,6 +80,7 @@ public static class AmosDialect
         "stos music on", "stos music", "stos tempo", "stos transpose", "stos bload", "stos unpack",
         "stos move x", "stos move y", "stos move on", "stos move off", "stos move freeze", "stos anim on",
         "stos anim off", "stos anim freeze", "stos anim", "stos limit sprite", "stos limit mouse", "stos square",
+        "stos dreg", "stos areg", "stos call", "stos copy", "stos fill",
     ];
 
     private static readonly (string Phrase, int Kind)[] AllKeywords =

@@ -41,7 +41,7 @@ public static class StosDialect
         "scroll", "zoom", "reduce", "appear", "default", "mode", "load", "home", "shift", "psg",
         "music off", "music freeze", "music on", "music", "tempo", "transpose", "bload", "unpack",
         "move x", "move y", "move on", "move off", "move freeze", "anim on", "anim off", "anim freeze", "anim",
-        "limit sprite", "limit mouse", "square",
+        "limit sprite", "limit mouse", "square", "call",
     ];
 
     // STOS commands with no meaning here: the ST's desktop, keyboard, mouse pointer and editor
@@ -58,8 +58,8 @@ public static class StosDialect
     [
         ("get sprite", "grabbing sprites"), ("voice", "voice on and off"),
         ("bsave", "binary files"),
-        ("save", "saving"), ("earc", "arcs"), ("arc", "arcs"), ("epie", "arcs"), ("pie", "arcs"), ("call", "machine code"),
-        ("trap", "machine code"), ("copy", "memory copies"), ("fill", "memory fills"), ("bgrab", "memory copies"),
+        ("save", "saving"), ("earc", "arcs"), ("arc", "arcs"), ("epie", "arcs"), ("pie", "arcs"), 
+        ("trap", "machine code"), ("bgrab", "memory copies"),
         ("open", "files"), ("field", "files"),
         ("kill", "files"), ("rename", "files"), ("dir", "files"), ("ldir", "files"), ("mk dir", "files"),
         ("rm dir", "files"), ("run", "running other programs"), ("pack", "packing pictures"),
@@ -202,7 +202,15 @@ public static class StosDialect
         var qw = Regex.Match(st, @"^qwindow\s+(.+)$", RegexOptions.IgnoreCase);
         if (qw.Success) return "Stos Window " + Expression(qw.Groups[1].Value, ctx);
         if (Regex.IsMatch(lower, @"^scroll\s+(on|off)$")) return "";
-        if (Regex.IsMatch(lower, @"^(dreg|areg)\s*\(")) { ctx.Note("machine code"); return ""; }
+        // Machine code: dreg(n)=x and areg(n)=x set the registers call starts with
+        var rg = Regex.Match(st, @"^(dreg|areg)\s*\((.+?)\)\s*=\s*(.+)$", RegexOptions.IgnoreCase);
+        if (rg.Success)
+            return $"Stos {Cap(rg.Groups[1].Value)} {Expression(rg.Groups[2].Value, ctx)},{Expression(rg.Groups[3].Value, ctx)}";
+        // copy start,end to destination; fill start to end,pattern
+        var cp = Regex.Match(st, @"^copy\s+(.+?)\s+to\s+(.+)$", RegexOptions.IgnoreCase);
+        if (cp.Success) return $"Stos Copy {Expression(cp.Groups[1].Value, ctx)},{Expression(cp.Groups[2].Value, ctx)}";
+        var fl = Regex.Match(st, @"^fill\s+(.+?)\s+to\s+(.+)$", RegexOptions.IgnoreCase);
+        if (fl.Success) return $"Stos Fill {Expression(fl.Groups[1].Value, ctx)},{Expression(fl.Groups[2].Value, ctx)}";
         if (Regex.IsMatch(lower, @"^shift\s+off$")) return "Stos Shift 0";
         // bset, bclr and bchg change a bit of a variable; rol and ror turn it round
         var bm = Regex.Match(st, @"^(bset|bclr|bchg|rol|ror)(?:\.[bwl])?\s+(.+?)\s*,\s*([A-Za-z_]\w*(?:\s*\(.*\))?)$", RegexOptions.IgnoreCase);
@@ -285,7 +293,7 @@ public static class StosDialect
         ("zone", "STOS_ZONE"), ("collide", "STOS_COLLIDE"), ("screen$", "STOS_SCREENGET"), ("movon", "STOS_MOVON"),
         ("start", "STOS_START"), ("length", "STOS_LENGTH"), ("flip$", "STOS_FLIP$"), ("colour", "STOS_COLOUR"),
         ("deg", "STOS_DEG"), ("rad", "STOS_RAD"), ("tab", "STOS_TAB"), ("hunt", "STOS_HUNT"), ("varptr", "0*"),
-        ("dir first$", "STOS_DIRFIRST$"), ("dir next$", "STOS_DIRNEXT$"), ("detect", "STOS_DETECT"), ("dreg", "0*"), ("areg", "0*"), ("psg", "STOS_PSG"), ("xgraphic", "STOS_XGRAPHIC"),
+        ("dir first$", "STOS_DIRFIRST$"), ("dir next$", "STOS_DIRNEXT$"), ("detect", "STOS_DETECT"), ("dreg", "STOS_DREG"), ("areg", "STOS_AREG"), ("psg", "STOS_PSG"), ("xgraphic", "STOS_XGRAPHIC"),
         ("ygraphic", "STOS_YGRAPHIC"), ("xtext", "STOS_XTEXT"), ("ytext", "STOS_YTEXT"),
     ];
 

@@ -126,12 +126,74 @@ public class StosModeTests
     [AvaloniaFact]
     public void Commands_not_done_yet_are_reported_and_left_out()
     {
-        var t = StosDialect.ToAmos(StosDialect.Marker + "\n10 get sprite 1,0,0,1\n20 if a=1 then call 12\n30 a=1");
+        var t = StosDialect.ToAmos(StosDialect.Marker + "\n10 get sprite 1,0,0,1\n20 if a=1 then trap 1\n30 a=1");
         Assert.Contains(t.Warnings, w => w.Contains("grabbing sprites") && w.Contains("Line 2"));
         Assert.Contains(t.Warnings, w => w.Contains("machine code") && w.Contains("Line 3"));
-        var (r, v) = Stos("10 get sprite 1,0,0,1\n20 if 1=1 then call 12\n30 a=5");
+        var (r, v) = Stos("10 get sprite 1,0,0,1\n20 if 1=1 then trap 1\n30 a=5");
         Assert.True(r.Errors.Count == 0, r.Describe());
         Assert.Equal(5, V(v, "a"));
+    }
+
+    // Machine code poked into a bank, word by word
+    private static string Code(int bank, params int[] words) =>
+        $"10 reserve as work {bank},256\n" + string.Join("\n", words.Select((w, i) => $"{11 + i} doke start({bank})+{i * 2},{w}"));
+
+    [AvaloniaFact]
+    public void Call_runs_machine_code_with_the_registers_of_dreg_and_areg()
+    {
+        // moveq #42,d0 : add.l d1,d0 : movea.l d0,a2 : rts
+        var (r, v) = Stos(Code(5, 0x702A, 0xD081, 0x2440, 0x4E75) + "\n100 dreg(1)=8 : call 5 : a=dreg(0) : b=areg(2) : c=dreg(1)");
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.Equal(50, V(v, "a"));
+        Assert.Equal(50, V(v, "b"));
+        Assert.Equal(8, V(v, "c"));
+    }
+
+    [AvaloniaFact]
+    public void Machine_code_reaches_the_sound_chip_the_screen_and_the_palette()
+    {
+        // move.b #8,$ff8800 : move.b #15,$ff8802 : move.w #-1,(a0) : move.w #$700,$ff8242 : rts
+        var (r, v) = Stos(Code(6, 0x11FC, 0x0008, 0x8800, 0x11FC, 0x000F, 0x8802, 0x30BC, 0xFFFF, 0x31FC, 0x0700, 0x8242, 0x4E75)
+            + "\n100 mode 0 : cls physic,0 : areg(0)=physic : call 6 : a=psg(8) : b=point(3,0) : c=point(16,0) : d=colour(1)");
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.Equal(15, V(v, "a"));
+        Assert.Equal(1, V(v, "b"));
+        Assert.Equal(0, V(v, "c"));
+        Assert.Equal(0x700, V(v, "d"));
+    }
+
+    [AvaloniaFact]
+    public void Copy_fill_and_peek_work_on_the_STs_memory()
+    {
+        var (r, v) = Stos("10 reserve as work 5,64 : fill start(5) to start(5)+8,$12345678\n"
+            + "20 copy start(5),start(5)+8 to start(5)+16 : a=leek(start(5)+20) : loke $4D2,start(5) : b=leek($4D2) : c=peek(start(5)+1)");
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.Equal(0x12345678, V(v, "a"));
+        Assert.Equal((double)StosMachine.BankBase + 5 * StosMachine.BankStep, V(v, "b"));
+        Assert.Equal(0x34, V(v, "c"));
+    }
+
+    [AvaloniaFact]
+    public void A_routine_in_the_VBL_list_runs_fifty_times_a_second_with_the_sound()
+    {
+        var amos = new AmosMachine { Stos = true };
+        var st = new StosMachine(amos);
+        var sound = new StosSound(48000);
+        // at $2000: addq.l #1,$1000.w : moveq #-1,d7 : suba.l a5,a5 : rts, put in the VBL list (the
+        // system keeps its own d7 and a5 round it); a call of an rts starts the background
+        int[] code = [0x52B8, 0x1000, 0x7EFF, 0x9BCD, 0x4E75];
+        for (int i = 0; i < code.Length; i++) st.Write16(0x2000u + (uint)i * 2, (ushort)code[i]);
+        st.Write32(0x4D2, 0x2000);
+        st.Call(0x2008, new long[8], new long[7], sound);
+        sound.Render(new float[48000]);
+        Assert.InRange((int)st.Read32(0x1000), 49, 51);
+    }
+
+    [AvaloniaFact]
+    public void Machine_code_that_does_not_return_stops_with_an_error()
+    {
+        var (r, _) = Stos(Code(5, 0x60FE) + "\n100 call 5", 30);   // bra.s *
+        Assert.Contains(r.Errors, e => e.Contains("did not return"));
     }
 
     [AvaloniaFact]

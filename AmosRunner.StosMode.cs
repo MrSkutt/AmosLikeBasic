@@ -13,6 +13,8 @@ namespace AmosLikeBasic;
 public static partial class AmosRunner
 {
     internal static StosSound? StosSounds;
+    // The registers call starts machine code with (dreg 0 – 7, areg 0 – 6), and gets back from it
+    internal static readonly long[] StosDregs = new long[8], StosAregs = new long[7];
     private static List<string>? _stosDir;
     private static int _stosDirAt;
 
@@ -146,6 +148,8 @@ public static partial class AmosRunner
             ["STOS_YGRAPHIC"] = new(1, 1, (a, _) => (double)((Round(a[0]) + (Amos?.Current?.WinY ?? 0)) * 8)),
             ["STOS_XTEXT"] = new(1, 1, (a, _) => (double)(Round(a[0]) / 8 - (Amos?.Current?.WinX ?? 0))),
             ["STOS_YTEXT"] = new(1, 1, (a, _) => (double)(Round(a[0]) / 8 - (Amos?.Current?.WinY ?? 0))),
+            ["STOS_DREG"] = new(1, 1, (a, _) => (double)(int)StosDregs[Math.Clamp(Round(a[0]), 0, 7)]),
+            ["STOS_AREG"] = new(1, 1, (a, _) => (double)(int)StosAregs[Math.Clamp(Round(a[0]), 0, 6)]),
             ["STOS_PSG"] = new(1, 1, (a, _) => (double)(StosSounds?.ReadRegister(Round(a[0])) ?? 0)),
             ["STOS_FLIP$"] = new(1, 1, (a, _) => new string(ValueToString(a[0]).Reverse().ToArray())),
             ["STOS_COLOUR"] = new(1, 1, (a, _) => (double)StPicture.ToSt(Amos!.StosPalette[Round(a[0]) & 15])),
@@ -424,6 +428,8 @@ public static partial class AmosRunner
                 long to = L(1);
                 amos.Loaded[to] = data;
                 if (to is >= 1 and <= 15 && !amos.Screens.ContainsKey(AmosMachine.ScreenBankBase + (int)to)) amos.Memory[(int)to] = data;
+                // An address in memory or a bank (not a screen: unpack takes it from Loaded)
+                else if (to > 15 && (to < AmosMachine.StosScreenAddress || to >= StosMachine.BankBase)) amos.StosCpu?.Load((uint)to, data);
                 break;
             }
             case "STOSUNPACK":
@@ -591,6 +597,37 @@ public static partial class AmosRunner
             // ── Sound ──
             case "STOSBELL": Sound().Bell(); break;
             case "STOSPSG": Sound().Register(I(0), I(1)); break;
+            case "STOSDREG": StosDregs[Math.Clamp(I(0), 0, 7)] = L(1); break;
+            case "STOSAREG": StosAregs[Math.Clamp(I(0), 0, 6)] = L(1); break;
+            case "STOSCALL":
+            {
+                // call bank or address: the routine at the start of a bank, or at an address
+                long at = L(0);
+                if (at is >= 1 and <= 15)
+                    at = amos.BankStart((int)at) is var b && b != 0 ? b : throw new Exception($"Bank {at} is not reserved");
+                amos.StosCpu!.Call((uint)at, StosDregs, StosAregs, Sound());
+                break;
+            }
+            case "STOSCOPY":
+            {
+                // copy start,end to destination: the bytes from start up to end, as memmove does
+                long from = L(0), end = L(1), to = L(2);
+                int n = (int)Math.Clamp(end - from, 0, 1 << 22);
+                var st = amos.StosCpu!;
+                var buf = new byte[n];
+                for (int i = 0; i < n; i++) buf[i] = st.Peek8((uint)(from + i));
+                st.Load((uint)to, buf);
+                break;
+            }
+            case "STOSFILL":
+            {
+                // fill start to end,pattern: the long pattern over and over
+                long from = L(0), end = L(1);
+                uint pattern = (uint)L(2);
+                var st = amos.StosCpu!;
+                for (long a = from; a < end; a++) st.Poke8((uint)a, (byte)(pattern >> (int)(24 - (a - from) % 4 * 8)));
+                break;
+            }
             case "STOSSHOOT": Sound().Shoot(); break;
             case "STOSBOOM": Sound().Boom(); break;
             case "STOSVOLUME":

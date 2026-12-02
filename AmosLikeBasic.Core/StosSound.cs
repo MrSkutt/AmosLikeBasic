@@ -6,6 +6,15 @@ namespace AmosLikeBasic;
 // The sound commands of STOS BASIC on the ST's own sound chip, the YM2149: bell, shoot and boom, and
 // play, noise, envel and volume, which set the chip's registers much as STOS did. The program writes
 // registers; the audio thread takes them at the start of each buffer.
+// Machine code a program runs in the background (its VBL routines and MFP timers) runs on the audio
+// thread, one sample at a time, so that what it writes to the chip is heard when it writes it
+public interface IStosBackground
+{
+    bool Enter();          // false: nothing to run now (or the program has the machine)
+    void RunSample();
+    void Exit();
+}
+
 public sealed class StosSound : IChipMusic
 {
     public const int Clock = 2000000;
@@ -14,8 +23,12 @@ public sealed class StosSound : IChipMusic
     private readonly int[] _r = new int[14];
     public bool Ended => false;
 
+    public readonly int SampleRate;
+    public IStosBackground? Background;
+
     public StosSound(int sampleRate)
     {
+        SampleRate = sampleRate;
         _chip = new Ym2149(Clock, sampleRate);
         _samplesPerFrame = sampleRate / 50.0;
         Write(7, 0x3F);   // every tone and noise off
@@ -86,10 +99,28 @@ public sealed class StosSound : IChipMusic
 
     private int _chipMixer = 0x3F;
 
+    // A write to the chip from the audio thread itself (the background machine code), heard at once
+    public void WriteLive(int register, int value)
+    {
+        if (register is < 0 or > 13) return;
+        _r[register] = value & 0xFF;
+        _chip.WriteLive(register, (byte)value);
+        if (register == 7) _chipMixer = value & 0xFF;
+    }
+
     public void Render(Span<float> dest)
+    {
+        var bg = Background;
+        bool machine = bg != null && bg.Enter();
+        try { RenderSamples(dest, machine ? bg : null); }
+        finally { if (machine) bg!.Exit(); }
+    }
+
+    private void RenderSamples(Span<float> dest, IStosBackground? machine)
     {
         for (int i = 0; i < dest.Length; i++)
         {
+            machine?.RunSample();
             if (_frameLeft <= 0)
             {
                 while (_writes.TryDequeue(out var w))

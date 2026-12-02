@@ -51,6 +51,7 @@ STOS mode has AMOS mode's numbers: whole numbers unless a variable ends in `#` o
 - **Files.** `open in #1,"scores.dat"`, `input #1,a,b$`, `line input #1,a$`, `print #1,x` and `close #1` read and write files.
 - **Text windows.** `windopen 1,5,5,30,10,1` opens a window with a border, `title` names it, and `print`, `locate`, `clw` and `cls` stay inside it. `window n` goes back to another window and `windel` closes one.
 - **The sound chip.** `bell`, `shoot` and `boom` play their sounds on the ST's own sound chip, the YM2149, which AMOS Like Basic copies. `play note,delay` plays a note (1 is the lowest C, 12 notes to an octave), and `volume`, `noise`, `envel` and `psg` set the chip as in STOS.
+- **Machine code.** `call 8` runs the machine code at the start of bank 8 (or at an address) on an emulated 68000, as on the ST: `dreg(0)=5 : areg(0)=start(8)+60` set the registers it starts with, and `dreg` and `areg` give the ones it ends with. The code sees an ST's memory: the screens (`physic`, `logic`, `back` and screen banks) as ST screen memory, the banks at `start(n)`, the sound chip, the palette and the timers. Music and sound effects that a routine leaves running fifty times a second, or on a timer, play on as the program goes on. `peek`, `poke`, `copy start,end to destination` and `fill start to end,pattern` work on the same memory.
 - **Without brackets.** `jleft`, `fire`, `joy`, `x mouse` and `mouse key` need no brackets, as in STOS. `zone`, `set zone` and `collide` tell where sprites and the mouse are.
 
 ## What does not work yet
@@ -65,6 +66,6 @@ Not in STOS mode yet:
 
 - `get sprite`, which grabs a sprite from a screen;
 - extensions other than Compact, such as The Missing Link;
-- machine code, and the memory commands `copy` and `fill`.
+- `trap`, and machine code that changes the screen's address or resolution itself.
 
 > **Try it:** Type the example above, run it, then change the `palette` line to `palette $000,$007,$077,$777`.

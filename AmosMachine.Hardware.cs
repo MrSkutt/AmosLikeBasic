@@ -128,6 +128,7 @@ public sealed partial class AmosMachine : IAmalTarget
 
     public int ReadByte(long address)
     {
+        if (StosCpu is { } st) return st.Peek8((uint)address);
         if (ScreenByte(address, out int v)) return v;
         return (int)Peek(address, 1);
     }
@@ -143,7 +144,7 @@ public sealed partial class AmosMachine : IAmalTarget
     // A write to the Amiga's chips ($DFFxxx): the copper's address and the colour registers
     public bool HardwareWrite(long address, long value, int size)
     {
-        if (address < 0xDFF000 || address > 0xDFF1FF) return false;
+        if (Stos || address < 0xDFF000 || address > 0xDFF1FF) return false;
         int reg = (int)(address - 0xDFF000);
         if (size == 4)
         {

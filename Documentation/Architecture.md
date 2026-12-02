@@ -396,6 +396,20 @@ which `AmosMachine.TickStosSprites` steps at every frame. As STOS moved sprites 
 programs wait for them in loops without `wait vbl`; so the interpreter's main loop presents a frame
 after `StosLinesPerFrame` STOS lines without one (a line counts when the program comes to a new source line or jumps back) (`StosLinesSinceFrame`, reset by `AmosPresent`).
 
+Machine code runs on `StosMachine`, the 68000 of the SNDH player (`M68000`) with the ST's memory
+map laid over STOS mode: low memory with the vectors and the system's variables, the screens as
+ST screen memory (`$100000` + 64 KB a screen, made from and written back to the screens' colour
+numbers), banks 1 – 15 at `$900000` + 256 KB a bank, the sound chip, the palette and the MFP.
+`call` runs a routine to its end on the program's thread, with the registers of `dreg` and `areg`
+(`AmosRunner.StosDregs`/`StosAregs`); a routine that does not return in 50 seconds of 68000 time
+is an error. The handful of TOS calls such routines make (Super, Supexec, Setexc, Dosound, Xbtimer,
+Giaccess, Physbase, Setpalette ...) are done by `StosMachine.SystemCall`. What a routine leaves
+running, its routines in the VBL list (`$4CE`), its own VBL vector or MFP timers, runs on the audio
+thread: `StosSound.Render` gives `StosMachine` (an `IStosBackground`) each sample's 68000 time, so
+its writes to the chip are heard when they are made, as in `SndhSound`. `StosMachine.Lock` keeps the
+two threads apart; the audio thread skips a buffer rather than wait for a `call`. `peek`, `poke`,
+`copy`, `fill` and `bload` to an address go through the same memory map.
+
 ## 5. A frame: from `WAIT VBL` to the screen
 
 Layers are `GpuLayer`s in `AmosGraphics.ActiveFrame`, each with one `WriteableBitmap` at the
@@ -595,7 +609,7 @@ The main groups:
 | how the screen is drawn | `ScreenDrawOperation` / `LayerDrawOperation` in `AmosGraphics.cs`, the shaders in `Shaders.cs`; read `Info.txt` first |
 | 3D objects | `Scene3D.cs` (shapes, camera, drawing) and `AmosGraphics.ThreeD.cs` (the program's objects) |
 | AMOS mode | `AmosDialect.cs` (AMOS text to our statements), `AmosRunner.AmosMode.cs` (the commands), `AmosMachine.cs` (the screens); see 4.5 |
-| STOS mode | `StosDialect.cs` (STOS text to AMOS text), `AmosRunner.StosMode.cs` (the commands), `AmosMachine.Stos.cs` (the screens); see 4.6 |
+| STOS mode | `StosDialect.cs` (STOS text to AMOS text), `AmosRunner.StosMode.cs` (the commands), `AmosMachine.Stos.cs` (the screens), `StosMachine.cs` (machine code); see 4.6 |
 | frame timing | `DisplayClock.cs`, `PresentFrame` / `LatchShownFrame`; measure with `AMOS_FRAMELOG` |
 | the synth's sound | `RenderDry`, `NextModulation`, `Oscillator`, `ApplyFilter` in `ChiptuneSynth.cs` |
 | a tracker effect | `ReadRow` / `TickEffects` in `ChiptuneSynth.Tracker.cs` |

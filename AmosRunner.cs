@@ -509,6 +509,8 @@ public static partial class AmosRunner
             {
                 EnsureStosBuiltins();
                 StosSounds = null;
+                Amos.StosCpu = new StosMachine(Amos);
+                Array.Clear(StosDregs); Array.Clear(StosAregs);
                 foreach (var w in stosWarnings) await appendLineAsync(w);
                 token.Register(() =>
                 {

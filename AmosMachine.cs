@@ -392,9 +392,14 @@ public sealed partial class AmosMachine
     }
 
     // Memory for Reserve, Start, Poke and Peek: each bank at an address of its own
-    public readonly Dictionary<int, byte[]> Memory = new();
-    private const long MemoryBase = 0x01000000, MemoryStep = 0x00100000;
-    public void Reserve(int bank, int length) => Memory[bank] = new byte[Math.Clamp(length, 0, 1 << 20)];
+    // (concurrent: in STOS mode machine code reads the banks from the audio thread too)
+    public readonly System.Collections.Concurrent.ConcurrentDictionary<int, byte[]> Memory = new();
+    private long MemoryBase => Stos ? StosMachine.BankBase : 0x01000000;
+    private long MemoryStep => Stos ? StosMachine.BankStep : 0x00100000;
+    public void Reserve(int bank, int length) => Memory[bank] = new byte[Math.Clamp(length, 0, Stos ? (int)StosMachine.BankStep : 1 << 20)];
+
+    // STOS mode: the ST's memory as its machine code sees it, which peek and poke see too
+    public StosMachine? StosCpu;
     public long BankStart(int bank) => Memory.ContainsKey(bank) ? MemoryBase + bank * MemoryStep : 0;
     public int BankLength(int bank) => Memory.TryGetValue(bank, out var m) ? m.Length : 0;
 
@@ -410,6 +415,12 @@ public sealed partial class AmosMachine
 
     public long Peek(long address, int size)
     {
+        if (StosCpu is { } st)
+        {
+            long r = 0;
+            for (int i = 0; i < size; i++) r = r << 8 | st.Peek8((uint)(address + i));
+            return r;
+        }
         var m = At(address, out int o);
         if (m == null) return 0;
         long v = 0;
@@ -419,6 +430,11 @@ public sealed partial class AmosMachine
 
     public void Poke(long address, long value, int size)
     {
+        if (StosCpu is { } st)
+        {
+            for (int i = size - 1; i >= 0; i--, value >>= 8) st.Poke8((uint)(address + i), (byte)value);
+            return;
+        }
         var m = At(address, out int o);
         if (m == null) return;
         for (int i = size - 1; i >= 0; i--, value >>= 8)

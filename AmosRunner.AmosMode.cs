@@ -656,7 +656,7 @@ public static partial class AmosRunner
             case "RESERVEASCHIPDATA":
                 amos.Reserve(I(0), I(1));
                 break;
-            case "ERASE": amos.Memory.Remove(I(0)); break;
+            case "ERASE": amos.Memory.TryRemove(I(0), out _); break;
             case "POKE":
             case "DOKE":
             case "LOKE":
