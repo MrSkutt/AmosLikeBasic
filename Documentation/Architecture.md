@@ -456,6 +456,16 @@ records one after another; their lengths are in `.c64rel` (`NAME=64`), which `Ex
 .D64 too. A string holds a byte 97 – 122 as U+E000 + code (`C64Machine.FromPetscii`), so `CHR$` and
 `GET#` give back the byte they were given.
 
+Raster effects: `LogWrite` keeps each write to the VIC's registers (0 – $2E), to the VIC bank
+(CIA 2) and to the sprite pointers with the raster line it was made on, in two logs: one for the main
+thread (BASIC and SYS, swapped at `Frame`) and one for the interrupts in the background (on the audio
+thread, swapped when the CPU's cycles pass a frame, the line from `Cpu.Cycles`). BASIC itself logs only
+$D020 – $D024, so a sprite moved with POKE is not torn. `Render` takes the last whole frame of each log,
+starts from its last writes (the registers as the frame before left them) and draws bands of rows with
+`RenderLines`, each with the registers as they were from its line; with no writes it draws the frame in
+one go. The picture's top row is raster line 16. `Raster` ($D012) is read from the same clock as the
+code reading it, so a loop waiting for a line in SYS sees the line move.
+
 `USR` (`C64Machine.Usr`) puts its number in FAC1 ($61 – $66), runs the code at 785/786 at once (at most
 a second of C64 time) and takes FAC1 back. BASIC's number routines that such code calls (`$B1AA`,
 `$B391`, `$B7F7`, `$BBA2`, `$BBD4`, FADD, FMULT, FDIV, FOUT and others) are traps in `FloatTrap`.

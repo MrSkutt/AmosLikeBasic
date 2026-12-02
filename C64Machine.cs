@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
@@ -134,6 +135,9 @@ public sealed class C64Machine : IMos6502Bus, IStosBackground
         if (a >= 0xD000 && a < 0xE000 && IoVisible) { WriteIo(a, v); return; }
         Ram[a] = v;
         if (a is >= 0xA0 and <= 0xA2) _jiffyBase += JiffiesIn(a, v);
+        // A sprite's pointer, changed in the frame by a multiplexer
+        if ((a & 0x3F8) == 0x3F8 && (a & 0xC000) == VicBank && (a & 0x3C00) == (Vic[0x18] >> 4 & 15) * 0x400)
+            LogWrite(PointerReg + (a & 7), v);
     }
 
     public byte Peek(int address) => Read((ushort)address);
@@ -230,6 +234,7 @@ public sealed class C64Machine : IMos6502Bus, IStosBackground
             if (r is 0x1E or 0x1F) return;
             Vic[r] = v;
             _vicChanged = true;
+            if (r < 0x2F && r is not (0x12 or 0x13 or 0x14 or 0x1A)) LogWrite(r, v);
             return;
         }
         if (a < 0xD800)
@@ -252,7 +257,11 @@ public sealed class C64Machine : IMos6502Bus, IStosBackground
             _cia1[r] = v;
             return;
         }
-        if (a < 0xDE00) _cia2[a & 15] = v;
+        if (a < 0xDE00)
+        {
+            _cia2[a & 15] = v;
+            if ((a & 15) is 0 or 2) LogWrite(BankReg, (byte)(VicBank >> 14));
+        }
     }
 
     public C64Sound SoundChip()
@@ -266,7 +275,13 @@ public sealed class C64Machine : IMos6502Bus, IStosBackground
     }
 
     // The line the VIC draws now
-    public int Raster => (int)(Cycle / CyclesPerLine % Lines);
+    public int Raster => FrameCycle() / CyclesPerLine % Lines;
+
+    // Where in the frame the code that is running is: the background's interrupts keep their own time
+    // (the CPU's cycles), SYS the frame's cycles and what it has run of them
+    private int FrameCycle() => Thread.CurrentThread.ManagedThreadId == _audioThread
+        ? (int)(Cpu.Cycles % FrameCycles)
+        : (int)((Cycle + _sysCycles) % FrameCycles);
 
     // ── The clock: TI counts sixtieths of a second, and is kept at 160 – 162 ──
     public long Jiffies => (Time * 60 / 985248 + _jiffyBase) % 5184000;
@@ -608,6 +623,11 @@ public sealed class C64Machine : IMos6502Bus, IStosBackground
     {
         Frames++;
         Cycle = Math.Max(0, Cycle - FrameCycles);
+        lock (_logLock)
+        {
+            NextFrame(_mainLog);
+            if (!_background) { _bgLog.Now.Clear(); _bgLog.Done.Clear(); }
+        }
         Joystick2 = joystick & 0x1F;
         ScanKeys(keyDown);
         UpdateJiffies();
@@ -640,15 +660,106 @@ public sealed class C64Machine : IMos6502Bus, IStosBackground
     private readonly bool[] _fore = new bool[320 * 200];
     private readonly byte[] _spriteAt = new byte[Width * Height];
 
+    // ── Raster effects: the registers as they were at each line of the frame ──
+    // What the code wrote to the VIC (0 – $2E), the bank (CIA 2) and the sprites' pointers in the last
+    // frame, with the raster line of each write: the picture is drawn a band of lines at a time, with
+    // the registers as they were there. BASIC's own writes are kept for the colours of the border and
+    // the background only, so that a sprite moved by POKE is not cut in two
+    private const int RegCount = 73, BankReg = 64, PointerReg = 65;
+    private const int FirstLine = 16;          // the raster line of the picture's top row
+
+    private sealed class LineLog
+    {
+        public List<(int Line, int Reg, byte V)> Now = new(), Done = new();
+        public long Frame = -1;
+    }
+
+    private readonly LineLog _mainLog = new(), _bgLog = new();
+    private readonly object _logLock = new();
+
+    private void LogWrite(int reg, byte v)
+    {
+        bool bg = Thread.CurrentThread.ManagedThreadId == _audioThread;
+        if (!bg && !_inSys && reg is not (>= 0x20 and <= 0x24)) return;
+        lock (_logLock)
+        {
+            var log = bg ? _bgLog : _mainLog;
+            if (bg) TickBackground();
+            if (log.Now.Count < 8192) log.Now.Add((FrameCycle() / CyclesPerLine, reg, v));
+        }
+    }
+
+    private static void NextFrame(LineLog log)
+    {
+        (log.Done, log.Now) = (log.Now, log.Done);
+        log.Now.Clear();
+    }
+
+    // The background's frames follow the CPU's cycles
+    private void TickBackground()
+    {
+        long f = Cpu.Cycles / FrameCycles;
+        if (f == _bgLog.Frame) return;
+        if (f == _bgLog.Frame + 1) NextFrame(_bgLog);
+        else { _bgLog.Now.Clear(); _bgLog.Done.Clear(); }
+        _bgLog.Frame = f;
+    }
+
+    // The registers as they are now
+    private byte[] Registers()
+    {
+        var r = new byte[RegCount];
+        Array.Copy(Vic, r, 64);
+        r[BankReg] = (byte)(VicBank >> 14);
+        int pointers = VicBank + (Vic[0x18] >> 4 & 15) * 0x400 + 0x3F8;
+        for (int n = 0; n < 8; n++) r[PointerReg + n] = Ram[pointers + n];
+        return r;
+    }
+
     public void Render(byte[] pixels)
     {
         _vicChanged = false;
-        int bank = VicBank;
-        int d011 = Vic[0x11], d016 = Vic[0x16], d018 = Vic[0x18];
-        bool den = (d011 & 0x10) != 0;
-        int border = Vic[0x20] & 15;
-        Array.Fill(pixels, (byte)border);
         Array.Clear(_fore);
+        Array.Clear(_spriteAt);
+        List<(int Line, int Reg, byte V)> writes;
+        lock (_logLock)
+        {
+            writes = new List<(int, int, byte)>(_mainLog.Done.Count + _bgLog.Done.Count);
+            writes.AddRange(_mainLog.Done);
+            writes.AddRange(_bgLog.Done);
+        }
+        var regs = Registers();
+        if (writes.Count == 0) { RenderLines(pixels, regs, 0, Height); return; }
+
+        // At the top of the frame the registers are as the last frame left them: its last writes
+        foreach (var w in writes) regs[w.Reg] = w.V;
+        var sorted = writes.Select((w, i) => (w, i)).OrderBy(x => x.w.Line).ThenBy(x => x.i).Select(x => x.w).ToList();
+        int next = 0, from = 0;
+        var band = (byte[])regs.Clone();
+        for (int py = 0; py < Height; py++)
+        {
+            bool changed = false;
+            while (next < sorted.Count && sorted[next].Line <= py + FirstLine)
+            {
+                var w = sorted[next++];
+                if (regs[w.Reg] != w.V) { regs[w.Reg] = w.V; changed = true; }
+            }
+            if (!changed) continue;
+            if (py > from) RenderLines(pixels, band, from, py);
+            from = py;
+            band = (byte[])regs.Clone();
+        }
+        RenderLines(pixels, band, from, Height);
+    }
+
+    // The rows from `top` to `bottom` (not included) of the picture, with these registers
+    private void RenderLines(byte[] pixels, byte[] vic, int top, int bottom)
+    {
+        int bank = vic[BankReg] << 14;
+        int d011 = vic[0x11], d016 = vic[0x16], d018 = vic[0x18];
+        bool den = (d011 & 0x10) != 0;
+        int border = vic[0x20] & 15;
+        Array.Fill(pixels, (byte)border, top * Width, (bottom - top) * Width);
         if (!den) return;
 
         bool ecm = (d011 & 0x40) != 0, bmm = (d011 & 0x20) != 0, mcm = (d016 & 0x10) != 0;
@@ -656,11 +767,11 @@ public sealed class C64Machine : IMos6502Bus, IStosBackground
         int screen = (d018 >> 4 & 15) * 0x400;
         int chars = (d018 >> 1 & 7) * 0x800;
         int bitmap = (d018 >> 3 & 1) * 0x2000;
-        int bg0 = Vic[0x21] & 15, bg1 = Vic[0x22] & 15, bg2 = Vic[0x23] & 15, bg3 = Vic[0x24] & 15;
+        int bg0 = vic[0x21] & 15, bg1 = vic[0x22] & 15, bg2 = vic[0x23] & 15, bg3 = vic[0x24] & 15;
         bool blink = CursorShown && Frames / 20 % 2 == 0;
         int cursorCell = Row * 40 + Column;
 
-        for (int y = 0; y < 200; y++)
+        for (int y = Math.Max(0, top - Top); y < Math.Min(200, bottom - Top); y++)
         {
             int sy = y - (yscroll - 3);
             int prow = Top + y;
@@ -720,40 +831,39 @@ public sealed class C64Machine : IMos6502Bus, IStosBackground
             }
         }
 
-        DrawSprites(pixels, bank, screen);
+        DrawSprites(pixels, vic, bank, screen, top, bottom);
 
         // The border over everything: 38 columns and 24 rows cover more of the picture
         int left = Left + ((d016 & 8) == 0 ? 7 : 0), right = Left + 320 - ((d016 & 8) == 0 ? 9 : 0);
-        int top = Top + ((d011 & 8) == 0 ? 4 : 0), bottom = Top + 200 - ((d011 & 8) == 0 ? 4 : 0);
-        for (int y = 0; y < Height; y++)
+        int topEdge = Top + ((d011 & 8) == 0 ? 4 : 0), bottomEdge = Top + 200 - ((d011 & 8) == 0 ? 4 : 0);
+        for (int y = top; y < bottom; y++)
         {
             int row = y * Width;
-            if (y < top || y >= bottom) { Array.Fill(pixels, (byte)border, row, Width); continue; }
+            if (y < topEdge || y >= bottomEdge) { Array.Fill(pixels, (byte)border, row, Width); continue; }
             Array.Fill(pixels, (byte)border, row, left);
             Array.Fill(pixels, (byte)border, row + right, Width - right);
         }
     }
 
-    private void DrawSprites(byte[] pixels, int bank, int screen)
+    private void DrawSprites(byte[] pixels, byte[] vic, int bank, int screen, int top, int bottom)
     {
-        int enabled = Vic[0x15];
+        int enabled = vic[0x15];
         if (enabled == 0) return;
-        Array.Clear(_spriteAt);
         for (int n = 7; n >= 0; n--)
         {
             if ((enabled & 1 << n) == 0) continue;
-            int sx = Vic[n * 2] | ((Vic[0x10] >> n & 1) << 8);
-            int sy = Vic[n * 2 + 1];
-            bool mc = (Vic[0x1C] >> n & 1) != 0, wide = (Vic[0x1D] >> n & 1) != 0, tall = (Vic[0x17] >> n & 1) != 0;
-            bool behind = (Vic[0x1B] >> n & 1) != 0;
-            int colour = Vic[0x27 + n] & 15, mc0 = Vic[0x25] & 15, mc1 = Vic[0x26] & 15;
-            int data = VicRead(bank, screen + 0x3F8 + n) * 64;
+            int sx = vic[n * 2] | ((vic[0x10] >> n & 1) << 8);
+            int sy = vic[n * 2 + 1];
+            bool mc = (vic[0x1C] >> n & 1) != 0, wide = (vic[0x1D] >> n & 1) != 0, tall = (vic[0x17] >> n & 1) != 0;
+            bool behind = (vic[0x1B] >> n & 1) != 0;
+            int colour = vic[0x27 + n] & 15, mc0 = vic[0x25] & 15, mc1 = vic[0x26] & 15;
+            int data = vic[PointerReg + n] * 64;
             int px0 = sx - 24 + Left, py0 = sy - 50 + Top;
             for (int line = 0; line < 21 * (tall ? 2 : 1); line++)
             {
                 int py = py0 + line;
-                if (py < 0) continue;
-                if (py >= Height) break;
+                if (py < top) continue;
+                if (py >= bottom) break;
                 int r = line / (tall ? 2 : 1);
                 int bits = VicRead(bank, data + r * 3) << 16 | VicRead(bank, data + r * 3 + 1) << 8 | VicRead(bank, data + r * 3 + 2);
                 for (int dot = 0; dot < 24 * (wide ? 2 : 1); dot++)
@@ -1150,6 +1260,7 @@ public sealed class C64Machine : IMos6502Bus, IStosBackground
             if ((Vic[0x1A] & 1) != 0 && Cpu.Cycles >= _bgRaster) { Vic[0x19] |= 1; _bgRaster = NextRaster(Cpu.Cycles + 1); }
             if (IrqLine) Cpu.Irq();
         }
+        lock (_logLock) TickBackground();
     }
 
     private long _bgRaster;

@@ -277,6 +277,71 @@ public class C64ModeTests
         finally { ResourceLoader.ProjectFolder = old; Directory.Delete(dir, true); }
     }
 
+    // The colour of the left border at a raster line
+    private static int BorderAt(byte[] px, int rasterLine) => px[(rasterLine - 16) * C64Machine.Width + 2];
+
+    private static C64Machine WithCode(int address, params byte[] code)
+    {
+        var m = new C64Machine();
+        code.CopyTo(m.Ram, address);
+        return m;
+    }
+
+    [Fact]
+    public void Machine_code_that_waits_for_raster_lines_splits_the_border()
+    {
+        // Wait for line 100, red border; wait for line 200, black; again
+        var m = WithCode(0xC000,
+            0x78, 0xA9, 0x64, 0xCD, 0x12, 0xD0, 0xD0, 0xFB, 0xA9, 0x02, 0x8D, 0x20, 0xD0,
+            0xA9, 0xC8, 0xCD, 0x12, 0xD0, 0xD0, 0xFB, 0xA9, 0x00, 0x8D, 0x20, 0xD0, 0x4C, 0x01, 0xC0);
+        m.SysStart(0xC000);
+        for (int f = 0; f < 4; f++) { Assert.False(m.SysFrame()); m.Frame(null, 0); }
+        var px = new byte[C64Machine.Width * C64Machine.Height];
+        m.Render(px);
+        Assert.Equal(0, BorderAt(px, 60));
+        Assert.Equal(2, BorderAt(px, 101));
+        Assert.Equal(2, BorderAt(px, 199));
+        Assert.Equal(0, BorderAt(px, 202));
+    }
+
+    [Fact]
+    public void A_raster_interrupt_left_running_splits_the_border_every_frame()
+    {
+        var m = WithCode(0xC000,
+            0x78, 0xA9, 0x7F, 0x8D, 0x0D, 0xDC, 0xA9, 0x40, 0x8D, 0x14, 0x03, 0xA9, 0xC0, 0x8D, 0x15, 0x03,
+            0xA9, 0x64, 0x8D, 0x12, 0xD0, 0xAD, 0x11, 0xD0, 0x29, 0x7F, 0x8D, 0x11, 0xD0,
+            0xA9, 0x01, 0x8D, 0x1A, 0xD0, 0x58, 0x60);
+        // The interrupt: at line 100 red and the next at 150, there black and the next at 100
+        new byte[]
+        {
+            0xAD, 0x12, 0xD0, 0xC9, 0x96, 0xB0, 0x0D, 0xA9, 0x02, 0x8D, 0x20, 0xD0, 0xA9, 0x96, 0x8D, 0x12, 0xD0,
+            0x4C, 0x5E, 0xC0, 0xA9, 0x00, 0x8D, 0x20, 0xD0, 0xA9, 0x64, 0x8D, 0x12, 0xD0,
+            0xA9, 0x01, 0x8D, 0x19, 0xD0, 0x4C, 0x81, 0xEA,
+        }.CopyTo(m.Ram, 0xC040);
+        m.SysStart(0xC000);
+        Assert.True(m.SysFrame());
+        Assert.True(m.Enter());
+        try { for (int i = 0; i < 4000; i++) m.RunSample(); }
+        finally { m.Exit(); }
+        var px = new byte[C64Machine.Width * C64Machine.Height];
+        m.Render(px);
+        Assert.Equal(0, BorderAt(px, 60));
+        Assert.Equal(2, BorderAt(px, 120));
+        Assert.Equal(0, BorderAt(px, 180));
+    }
+
+    [AvaloniaFact]
+    public void Border_colours_poked_by_BASIC_show_as_bands()
+    {
+        var (r, _) = C64("10 POKE 53280,1:POKE 53280,2:GOTO 10", 1);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        var px = new byte[C64Machine.Width * C64Machine.Height];
+        Machine.Render(px);
+        var colours = Enumerable.Range(20, 260).Select(l => BorderAt(px, l)).Distinct().ToList();
+        Assert.Contains(1, colours);
+        Assert.Contains(2, colours);
+    }
+
     [AvaloniaFact]
     public void Poking_the_SID_plays_it()
     {
