@@ -397,6 +397,115 @@ public class C64ModeTests
         finally { Directory.Delete(dir, true); }
     }
 
+    [AvaloniaFact]
+    public void Blocks_of_the_disk_are_read_and_written_through_a_buffer()
+    {
+        var dir = NewFolder();
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, AdfDisk.DiskMarker), "MY DISK");
+            File.WriteAllBytes(Path.Combine(dir, "GAME.prg"), new byte[] { 1, 8, 0, 0, 0 });
+            var (r, v) = OnDisk(dir, """
+                10 OPEN 15,8,15:OPEN 2,8,2,"#"
+                20 PRINT#15,"U1:2 0 18 0":PRINT#15,"B-P:2 144":GET#2,A$,B$
+                30 PRINT#15,"U1";2;0;18;1:PRINT#15,"B-P";2;5:N$="":FOR I=1 TO 4:GET#2,C$:N$=N$+C$:NEXT
+                40 PRINT#15,"B-A:0 1 0":INPUT#15,E1
+                50 PRINT#15,"B-P:2 0":PRINT#2,"SECRET";
+                60 PRINT#15,"U2:2 0 1 0":INPUT#15,E2
+                70 PRINT#15,"B-A:0 1 0":INPUT#15,E3,E$,T,S
+                80 CLOSE 2:CLOSE 15
+                90 OPEN 15,8,15:OPEN 3,8,3,"#":PRINT#15,"U1:3 0 1 0":X$="":FOR I=1 TO 6:GET#3,C$:X$=X$+C$:NEXT
+                100 PRINT#15,"M-W"CHR$(0)CHR$(5)CHR$(2)CHR$(42)CHR$(100)
+                110 PRINT#15,"M-R"CHR$(0)CHR$(5)CHR$(2):GET#15,M1$,M2$
+                120 PRINT#15,"U1:3 0 41 0":INPUT#15,E4
+                130 CLOSE 3:CLOSE 15
+                """);
+            Assert.True(r.Errors.Count == 0, r.Describe());
+            Assert.Equal("MY", (string)v["A$"] + (string)v["B$"]);      // the disk's name in the BAM
+            Assert.Equal("GAME", v["N$"]);                              // the first file of the directory
+            Assert.Equal(0, V(v, "E1"));
+            Assert.Equal(0, V(v, "E2"));
+            Assert.Equal(65, V(v, "E3"));                               // NO BLOCK: it is used now
+            Assert.Equal("NO BLOCK", v["E$"]);
+            Assert.Equal(1, V(v, "T"));
+            Assert.Equal(1, V(v, "S"));
+            Assert.Equal("SECRET", v["X$"]);                            // kept in the folder
+            Assert.True(File.Exists(Path.Combine(dir, C64Files.BlocksFile)));
+            Assert.Equal(42, ((string)v["M1$"])[0]);
+            Assert.Equal(100, C64Machine.ToPetscii(((string)v["M2$"])[0]));
+            Assert.Equal(66, V(v, "E4"));                               // ILLEGAL TRACK OR SECTOR
+
+            // The file is put around the block the program has
+            var image = D64Disk.Build("X", [new D64Disk.Entry("BIG", "SEQ", new byte[254 * 30])], new HashSet<int> { D64Disk.Offset(17, 0) / 256 });
+            Assert.Single(D64Disk.ReadFiles(image));
+            Assert.Equal(254 * 30, D64Disk.ReadFiles(image)[0].Data.Length);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [AvaloniaFact]
+    public void REL_files_keep_records_reached_with_P()
+    {
+        var dir = NewFolder();
+        try
+        {
+            var (r, v) = OnDisk(dir, """
+                10 OPEN 15,8,15:OPEN 2,8,2,"0:CARDS,L,"+CHR$(20)
+                20 PRINT#15,"P"CHR$(98)CHR$(3)CHR$(0)CHR$(1):INPUT#15,E1
+                30 PRINT#2,"THIRD"
+                40 PRINT#15,"P"CHR$(98)CHR$(1)CHR$(0)CHR$(1):PRINT#2,"FIRST"
+                50 PRINT#15,"P"CHR$(98)CHR$(3)CHR$(0)CHR$(1):INPUT#2,A$
+                60 PRINT#15,"P"CHR$(98)CHR$(2)CHR$(0)CHR$(1):GET#2,B$:X1=ST
+                70 PRINT#15,"P"CHR$(98)CHR$(9)CHR$(0)CHR$(1):INPUT#15,E2
+                80 PRINT#15,"P"CHR$(98)CHR$(1)CHR$(0)CHR$(3):INPUT#2,C$
+                90 CLOSE 2:CLOSE 15
+                100 OPEN 15,8,15:OPEN 2,8,2,"CARDS"
+                110 PRINT#15,"P"CHR$(98)CHR$(1)CHR$(0)CHR$(1):INPUT#2,D$
+                120 CLOSE 2:CLOSE 15
+                """);
+            Assert.True(r.Errors.Count == 0, r.Describe());
+            Assert.Equal(50, V(v, "E1"));                  // RECORD NOT PRESENT, until it is written
+            Assert.Equal("THIRD", v["A$"]);
+            Assert.Equal(255, C64Machine.ToPetscii(((string)v["B$"])[0]));   // an empty record
+            Assert.Equal(64, V(v, "X1"));
+            Assert.Equal(50, V(v, "E2"));
+            Assert.Equal("RST", v["C$"]);                  // from its third byte
+            Assert.Equal("FIRST", v["D$"]);                // opened again, without the length
+            Assert.Equal(60, new FileInfo(Path.Combine(dir, "CARDS.rel")).Length);
+            Assert.Contains("CARDS=20", File.ReadAllText(Path.Combine(dir, D64Disk.RecordsFile)));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [AvaloniaFact]
+    public void USR_runs_machine_code_with_the_number_in_FAC1()
+    {
+        // JSR $B1AA (FAC1 to A/Y), ASL Y / ROL A, JSR $B391 (A/Y to FAC1), RTS: twice the number
+        var (r, v) = C64("""
+            10 FOR I=0 TO 11:READ B:POKE 49152+I,B:NEXT
+            20 POKE 785,0:POKE 786,192
+            30 X=USR(21):Y=USR(-7)
+            40 Z=ASC(CHR$(100))
+            50 DATA 32,170,177,72,152,10,168,104,42,76,145,179
+            """);
+        Assert.True(r.Errors.Count == 0, r.Describe());
+        Assert.Equal(42, V(v, "X"));
+        Assert.Equal(-14, V(v, "Y"));
+        Assert.Equal(100, V(v, "Z"));
+
+        var (r2, _) = C64("10 X=USR(1)");
+        Assert.Contains(r2.Errors, e => e.Contains("ILLEGAL QUANTITY"));
+
+        var m = new C64Machine();
+        foreach (var x in new[] { 1.0, -0.5, 3.14159265, 1e30, 123456789.0 })
+        {
+            m.SetMflpt(0x2000, x);
+            Assert.Equal(x, m.GetMflpt(0x2000), Math.Abs(x) * 1e-9);
+            m.SetFac(C64Machine.Fac1, x);
+            Assert.Equal(x, m.GetFac(C64Machine.Fac1), Math.Abs(x) * 1e-9);
+        }
+    }
+
     [Fact]
     public void A_PRG_file_is_imported_in_C64_mode()
     {

@@ -87,6 +87,7 @@ public sealed class C64Machine : IMos6502Bus, IStosBackground
         Ram[0x0289] = 10;                                 // keyboard buffer: 10 keys
         Ram[0xC5] = Ram[0xCB] = 64;                       // no key held
         Ram[0x030C] = Ram[0x030D] = Ram[0x030E] = 0;
+        Ram[0x0310] = 0x4C; Ram[0x0311] = 0x48; Ram[0x0312] = 0xB2;   // USR: JMP $B248, ?ILLEGAL QUANTITY
         Vic[0x11] = 0x1B; Vic[0x16] = 0xC8; Vic[0x18] = 0x15; Vic[0x19] = 0x71; Vic[0x1A] = 0xF0;
         Vic[0x20] = 14; Vic[0x21] = 6; Vic[0x22] = 1; Vic[0x23] = 2; Vic[0x24] = 3;
         Vic[0x25] = 4; Vic[0x26] = 0;
@@ -435,6 +436,10 @@ public sealed class C64Machine : IMos6502Bus, IStosBackground
         >= '' and <= '' => ch - 0xE100,
         _ => '?',
     };
+
+    // A PETSCII code as a character of a string, so that ToPetscii gives it back: 97 – 122 are the
+    // C64's graphics there, not small letters
+    public static char FromPetscii(int c) => c is >= 97 and <= 122 ? (char)(0xE000 + c) : (char)c;
 
     // ── Numbers as the C64 prints them: 9 digits, a space or a minus in front, E from 1E9 and below .01 ──
     public static string Format(double v)
@@ -843,6 +848,173 @@ public sealed class C64Machine : IMos6502Bus, IStosBackground
         }
     }
 
+    // ── USR: machine code that takes a number in FAC1 and leaves one there ──
+
+    public const int Fac1 = 0x61, Fac2 = 0x69;
+
+    // USR(X): X in FAC1, the code at USR's vector (785/786) runs until it returns, and what it left in
+    // FAC1 is the value. It runs at once, within the expression, for at most a second of the C64's time
+    public double Usr(double x)
+    {
+        int vector = Ram[0x0311] | Ram[0x0312] << 8;
+        if (Ram[0x0310] != 0x4C || vector == 0xB248) throw new Exception("?ILLEGAL QUANTITY  ERROR");
+        lock (Lock)
+        {
+            SetFac(Fac1, x);
+            byte a = Cpu.A, xr = Cpu.X, y = Cpu.Y, p = Cpu.P, s = Cpu.S;
+            ushort pc = Cpu.PC;
+            try
+            {
+                Cpu.Push16(SysReturn - 1);
+                Cpu.PC = (ushort)vector;
+                Cpu.Jammed = false;
+                long start = Cpu.Cycles;
+                while (!(Cpu.PC == SysReturn && KernalVisible))
+                {
+                    if (Cpu.Jammed) throw new Exception($"The machine code stopped (a JAM at ${Cpu.PC - 1:X4})");
+                    if (Cpu.Cycles - start > 985248) throw new Exception("?USR: the machine code did not return within a second");
+                    if (Trap()) continue;
+                    Cpu.Step();
+                }
+                Cycle += (int)(Cpu.Cycles - start);
+            }
+            finally
+            {
+                Cpu.A = a; Cpu.X = xr; Cpu.Y = y; Cpu.P = p; Cpu.S = s; Cpu.PC = pc;
+            }
+            return GetFac(Fac1);
+        }
+    }
+
+    // A floating accumulator (FAC1 at $61, FAC2 at $69): the exponent, four bytes of mantissa with
+    // its top bit set, and the sign
+    public double GetFac(int at)
+    {
+        if (Ram[at] == 0) return 0;
+        uint m = (uint)(Ram[at + 1] << 24 | Ram[at + 2] << 16 | Ram[at + 3] << 8 | Ram[at + 4]);
+        double v = m / 4294967296.0 * Math.Pow(2, Ram[at] - 128);
+        return (Ram[at + 5] & 0x80) != 0 ? -v : v;
+    }
+
+    public void SetFac(int at, double v)
+    {
+        var (e, m) = Mantissa(v);
+        Ram[at] = (byte)e;
+        Ram[at + 1] = (byte)(m >> 24); Ram[at + 2] = (byte)(m >> 16); Ram[at + 3] = (byte)(m >> 8); Ram[at + 4] = (byte)m;
+        Ram[at + 5] = (byte)(v < 0 ? 0xFF : 0);
+        if (at == Fac1) Ram[0x70] = 0;   // the rounding byte
+    }
+
+    private static (int Exponent, uint Mantissa) Mantissa(double v)
+    {
+        double a = Math.Abs(v);
+        if (a == 0 || double.IsNaN(a)) return (0, 0);
+        int e = (int)Math.Floor(Math.Log2(a)) + 1;
+        double f = a / Math.Pow(2, e);
+        if (f >= 1) { f /= 2; e++; }
+        if (f < 0.5) { f *= 2; e--; }
+        double r = Math.Round(f * 4294967296.0);
+        if (r >= 4294967296.0) { r = 2147483648.0; e++; }
+        if (e + 128 > 255) throw new Exception("?OVERFLOW  ERROR");
+        if (e + 128 < 1) return (0, 0);
+        return (e + 128, (uint)r);
+    }
+
+    // A number in memory as BASIC keeps it in its variables: five bytes, the sign in the mantissa's top bit
+    public double GetMflpt(int at)
+    {
+        byte e = Ram[at & 0xFFFF];
+        if (e == 0) return 0;
+        byte m1 = Ram[(at + 1) & 0xFFFF];
+        uint m = (uint)((m1 | 0x80) << 24 | Ram[(at + 2) & 0xFFFF] << 16 | Ram[(at + 3) & 0xFFFF] << 8 | Ram[(at + 4) & 0xFFFF]);
+        double v = m / 4294967296.0 * Math.Pow(2, e - 128);
+        return (m1 & 0x80) != 0 ? -v : v;
+    }
+
+    public void SetMflpt(int at, double v)
+    {
+        var (e, m) = Mantissa(v);
+        Ram[at & 0xFFFF] = (byte)e;
+        Ram[(at + 1) & 0xFFFF] = (byte)((m >> 24 & 0x7F) | (v < 0 && e != 0 ? 0x80 : 0));
+        Ram[(at + 2) & 0xFFFF] = (byte)(m >> 16); Ram[(at + 3) & 0xFFFF] = (byte)(m >> 8); Ram[(at + 4) & 0xFFFF] = (byte)m;
+    }
+
+    // BASIC's routines for numbers that USR code calls most, done here
+    private bool FloatTrap(int pc)
+    {
+        double f = GetFac(Fac1);
+        int Ay() => Cpu.A | Cpu.Y << 8;
+        int Int16(double v)
+        {
+            v = Math.Floor(v);
+            if (v < -32768 || v > 32767) throw new Exception("?ILLEGAL QUANTITY  ERROR");
+            return (int)v;
+        }
+        switch (pc)
+        {
+            case 0xB1AA:   // FAC1 to a signed whole number: A high, Y low
+            {
+                int n = Int16(f);
+                Ram[0x64] = Cpu.A = (byte)(n >> 8); Ram[0x65] = Cpu.Y = (byte)n;
+                return true;
+            }
+            case 0xB1BF:   // AYINT: the same into $64/$65
+            {
+                int n = Int16(f);
+                Ram[0x64] = (byte)(n >> 8); Ram[0x65] = (byte)n;
+                return true;
+            }
+            case 0xB7F7:   // GETADR: FAC1 as an address (0 – 65535) in $14/$15, and Y low, A high
+            {
+                double v = Math.Floor(f);
+                if (v < 0 || v > 65535) throw new Exception("?ILLEGAL QUANTITY  ERROR");
+                int n = (int)v;
+                Ram[0x14] = Cpu.Y = (byte)n; Ram[0x15] = Cpu.A = (byte)(n >> 8);
+                return true;
+            }
+            case 0xBC9B:   // QINT: FAC1 as a 32-bit whole number in $62 – $65
+            {
+                long n = (long)Math.Floor(f);
+                Ram[0x62] = (byte)(n >> 24); Ram[0x63] = (byte)(n >> 16); Ram[0x64] = (byte)(n >> 8); Ram[0x65] = (byte)n;
+                return true;
+            }
+            case 0xB391: SetFac(Fac1, (short)(Cpu.Y | Cpu.A << 8)); return true;   // GIVAYF: A high, Y low
+            case 0xB3A2: SetFac(Fac1, Cpu.Y); return true;                           // SNGFT: Y
+            case 0xBBA2: SetFac(Fac1, GetMflpt(Ay())); return true;                  // MOVFM: memory at A/Y to FAC1
+            case 0xBA8C: SetFac(Fac2, GetMflpt(Ay())); return true;                  // CONUPK: to FAC2
+            case 0xBBD4: SetMflpt(Cpu.X | Cpu.Y << 8, f); return true;               // MOVMF: FAC1 to memory at X/Y
+            case 0xBC0C: case 0xBC0F: SetFac(Fac2, f); return true;                  // MOVAF: FAC1 to FAC2
+            case 0xBBFC: SetFac(Fac1, GetFac(Fac2)); return true;                    // MOVFA: FAC2 to FAC1
+            case 0xB867: SetFac(Fac1, GetMflpt(Ay()) + f); return true;              // FADD: memory + FAC1
+            case 0xB86A: SetFac(Fac1, GetFac(Fac2) + f); return true;                // FADDT: FAC2 + FAC1
+            case 0xB850: SetFac(Fac1, GetMflpt(Ay()) - f); return true;              // FSUB: memory - FAC1
+            case 0xB853: SetFac(Fac1, GetFac(Fac2) - f); return true;                // FSUBT
+            case 0xBA28: SetFac(Fac1, GetMflpt(Ay()) * f); return true;              // FMULT
+            case 0xBA2B: SetFac(Fac1, GetFac(Fac2) * f); return true;                // FMULTT
+            case 0xBB0F:                                                             // FDIV: memory / FAC1
+            case 0xBB12:                                                             // FDIVT: FAC2 / FAC1
+                if (f == 0) throw new Exception("?DIVISION BY ZERO  ERROR");
+                SetFac(Fac1, (pc == 0xBB0F ? GetMflpt(Ay()) : GetFac(Fac2)) / f);
+                return true;
+            case 0xBC2B:   // SIGN: A is 0, 1 or $FF
+                Cpu.A = (byte)(f > 0 ? 1 : f < 0 ? 0xFF : 0);
+                return true;
+            case 0xBC58: SetFac(Fac1, Math.Abs(f)); return true;                     // ABS
+            case 0xBFB4: SetFac(Fac1, -f); return true;                              // NEGOP
+            case 0xBCCC: SetFac(Fac1, Math.Floor(f)); return true;                   // INT
+            case 0xBDDD:   // FOUT: FAC1 as text at $0100, A/Y pointing at it
+            {
+                var t = Format(f);
+                for (int i = 0; i < t.Length; i++) Ram[0x100 + i] = (byte)t[i];
+                Ram[0x100 + t.Length] = 0;
+                Cpu.A = 0x00; Cpu.Y = 0x01;
+                return true;
+            }
+            default:
+                return false;
+        }
+    }
+
     public void SysStop()
     {
         _inSys = false;
@@ -897,6 +1069,7 @@ public sealed class C64Machine : IMos6502Bus, IStosBackground
             case 0xFFE1: Cpu.P &= unchecked((byte)~Mos6502.Z); break;                         // STOP: not pressed
             case 0xFF9F: case 0xEA87: break;                                                // SCNKEY: the frame does it
             default:
+                if (pc < 0xC000 && FloatTrap(pc)) break;
                 if (pc >= 0xE000 && _kernal[pc - 0xE000] != 0x60) return false;
                 if (pc < 0xE000) return false;
                 // Any other routine of the stand-in only returns

@@ -43,7 +43,7 @@ public static partial class AmosRunner
             {
                 int c = (int)Math.Floor(N(a[0]));
                 if (c < 0 || c > 255) throw new Exception("?ILLEGAL QUANTITY  ERROR");
-                return ((char)c).ToString();
+                return C64Machine.FromPetscii(c).ToString();
             }),
             ["C64_ASC"] = new(1, 1, (a, _) =>
             {
@@ -89,12 +89,12 @@ public static partial class AmosRunner
             // FRE: the bytes free, as a signed 16-bit number as the C64 gives it
             ["C64_FRE"] = new(1, 1, (_, _) => 38909.0 - 65536),
             ["C64_POS"] = new(1, 1, (_, _) => (double)C64.Column),
-            ["C64_USR"] = new(1, 1, (a, _) => N(a[0])),
+            ["C64_USR"] = new(1, 1, (a, _) => C64.Usr(N(a[0]))),
             ["C64_TI"] = new(1, 1, (_, _) => (double)C64.Jiffies),
             ["C64_TI$"] = new(1, 1, (_, _) => C64.TimeText),
             ["C64_ST"] = new(1, 1, (_, _) => (double)C64.Files.Status),
             // GET#: the next byte of a file ("" for a 0 byte and at its end, as on the C64)
-            ["C64_GETF$"] = new(1, 1, (a, _) => { int b = C64.Files.Read((int)N(a[0])); return b <= 0 ? "" : ((char)b).ToString(); }),
+            ["C64_GETF$"] = new(1, 1, (a, _) => { int b = C64.Files.Read((int)N(a[0])); return b <= 0 ? "" : C64Machine.FromPetscii(b).ToString(); }),
             ["C64_GETFN"] = new(1, 1, (a, _) =>
             {
                 int b = C64.Files.Read((int)N(a[0]));
@@ -114,7 +114,7 @@ public static partial class AmosRunner
             ["C64_IN"] = new(2, 2, (a, _) => C64.InputItems.ElementAtOrDefault((int)N(a[0])) is { } v ? v : a[1]),
             ["C64_IN$"] = new(2, 2, (a, _) => C64.InputItems.ElementAtOrDefault((int)N(a[0])) is { } v ? v : a[1]),
             // GET: the next key typed, or "" (GET A: its digit, or 0)
-            ["C64_GET$"] = new(1, 1, (_, _) => { int k = C64.NextKey(); return k == 0 ? "" : ((char)k).ToString(); }),
+            ["C64_GET$"] = new(1, 1, (_, _) => { int k = C64.NextKey(); return k == 0 ? "" : C64Machine.FromPetscii(k).ToString(); }),
             ["C64_GETN"] = new(1, 1, (_, _) => { int k = C64.NextKey(); return k is >= '0' and <= '9' ? (double)(k - '0') : 0.0; }),
         };
         foreach (var (name, fn) in fns)
@@ -428,7 +428,7 @@ public static partial class AmosRunner
                 if (k is >= 32 and < 128 or >= 160 and <= 255)
                 {
                     if (sb.Length >= 80) continue;
-                    sb.Append((char)k);
+                    sb.Append(C64Machine.FromPetscii(k));
                     c64.Out(k);
                 }
             }

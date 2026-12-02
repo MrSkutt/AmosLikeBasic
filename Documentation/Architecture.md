@@ -446,6 +446,20 @@ the variables in it, and `ExecuteAsync`, a loop round `ExecuteOnceAsync`, runs t
 same `C64Machine` with them. Other files go into memory at their address, and the line goes on with
 `Goto` to the first line, as the C64 starts a program again after a LOAD.
 
+Commands on channel 15 are done when the `PRINT#` ends (its EOI), not at a RETURN, since `P` and `M-W`
+carry bytes. Direct access works on a disk image `D64Disk.Build` makes from the folder's files (cached
+until a file changes); `"#"` channels are the drive's buffers 0 – 4 in `C64Files.DriveRam` ($0300 – $07FF),
+and U1/B-R, U2/B-W, B-P, B-A, B-F, M-R and M-W work on them. The blocks a program writes or allocates
+are kept in the folder's `.c64blocks` (track, sector, 256 bytes each), and `Build` leaves them out
+when it places the files, so they stay where the program put them. REL files are `NAME.rel` with the
+records one after another; their lengths are in `.c64rel` (`NAME=64`), which `Extract` writes from a
+.D64 too. A string holds a byte 97 – 122 as U+E000 + code (`C64Machine.FromPetscii`), so `CHR$` and
+`GET#` give back the byte they were given.
+
+`USR` (`C64Machine.Usr`) puts its number in FAC1 ($61 – $66), runs the code at 785/786 at once (at most
+a second of C64 time) and takes FAC1 back. BASIC's number routines that such code calls (`$B1AA`,
+`$B391`, `$B7F7`, `$BBA2`, `$BBD4`, FADD, FMULT, FDIV, FOUT and others) are traps in `FloatTrap`.
+
 `C64Sound` (Core) plays the SID (`SidChip`). Each write carries the C64's time when the program made it,
 and the audio thread plays the writes that far apart, a little later. `SYS` runs the 6510 (`Mos6502`)
 on the program's thread a frame at a time, with interrupts from CIA 1's timer and the raster; a small

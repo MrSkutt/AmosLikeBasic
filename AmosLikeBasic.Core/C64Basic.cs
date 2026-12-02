@@ -398,9 +398,17 @@ public static class Petscii
 // A C64 floppy disk image (.D64): 35 or 40 tracks of 256-byte sectors, the directory on track 18
 public static class D64Disk
 {
-    public sealed record Entry(string Name, string Type, byte[] Data);
+    // RecordLength: a REL file's, the bytes of each of its records
+    public sealed record Entry(string Name, string Type, byte[] Data, int RecordLength = 0);
+
+    // The record lengths of the REL files a folder holds ("NAME=64" lines), as Extract writes them
+    public const string RecordsFile = ".c64rel";
+
+    public const int Tracks = 35, Blocks = 683, ImageSize = 174848;
 
     private static readonly int[] SectorsPerTrack = BuildTracks();
+
+    public static int Sectors(int track) => track is >= 1 and <= 40 ? SectorsPerTrack[track] : 0;
 
     private static int[] BuildTracks()
     {
@@ -409,7 +417,7 @@ public static class D64Disk
         return a;
     }
 
-    private static int Offset(int track, int sector)
+    public static int Offset(int track, int sector)
     {
         if (track < 1 || track > 40 || sector < 0 || sector >= SectorsPerTrack[track]) return -1;
         int o = 0;
@@ -442,7 +450,7 @@ public static class D64Disk
                 if ((type & 7) == 0 || (type & 0x80) == 0) continue;
                 var name = Petscii.ToAscii(d.Skip(p + 5).Take(16).TakeWhile(b => b != 0xA0)).Trim();
                 var kind = (type & 7) switch { 1 => "SEQ", 2 => "PRG", 3 => "USR", 4 => "REL", _ => "DEL" };
-                files.Add(new Entry(name, kind, ReadChain(d, d[p + 3], d[p + 4])));
+                files.Add(new Entry(name, kind, ReadChain(d, d[p + 3], d[p + 4]), kind == "REL" ? d[p + 0x17] : 0));
             }
             t = d[o]; s = d[o + 1];
         }
@@ -486,6 +494,109 @@ public static class D64Disk
             File.WriteAllBytes(Path.Combine(folder, name), f.Data);
         }
         File.WriteAllText(Path.Combine(folder, AdfDisk.DiskMarker), DiskName(d));
+        var rel = ReadFiles(d).Where(f => f.Type == "REL" && f.RecordLength > 0)
+            .Select(f => Path.GetFileNameWithoutExtension(FileName(f)) + "=" + f.RecordLength).ToList();
+        if (rel.Count > 0) File.WriteAllLines(Path.Combine(folder, RecordsFile), rel);
         return folder;
+    }
+
+    // A disk image of files, as a 1541 would write them: the directory on track 18, the files from
+    // track 17 outwards with every tenth sector, as the drive does. The blocks in `reserved` (track
+    // and sector as Offset gives them, / 256) are left for what is put there afterwards, and are used
+    // in the BAM
+    public static byte[] Build(string diskName, IReadOnlyList<Entry> files, ISet<int> reserved)
+    {
+        var d = new byte[ImageSize];
+        var used = new bool[Blocks];
+        foreach (var r in reserved) if (r >= 0 && r < Blocks) used[r] = true;
+        int B(int t, int s) => Offset(t, s) / 256;
+        used[B(18, 0)] = true;
+
+        var order = Enumerable.Range(1, 17).Reverse().Concat(Enumerable.Range(19, 17)).ToArray();
+        int ti = 0, sector = 0;
+        (int T, int S)? Next()
+        {
+            for (; ti < order.Length; ti++, sector = 0)
+            {
+                int t = order[ti], n = SectorsPerTrack[t];
+                int start = sector == 0 ? 0 : (sector + 10) % n;
+                for (int k = 0; k < n; k++)
+                {
+                    int s = (start + k) % n;
+                    if (used[B(t, s)]) continue;
+                    used[B(t, s)] = true;
+                    sector = s;
+                    return (t, s);
+                }
+            }
+            return null;
+        }
+
+        var entries = new List<(Entry E, int T, int S, int Blocks)>();
+        foreach (var f in files)
+        {
+            int count = Math.Max(1, (f.Data.Length + 253) / 254);
+            var blocks = new List<(int T, int S)>();
+            for (int i = 0; i < count; i++)
+            {
+                var b = Next();
+                if (b == null) break;
+                blocks.Add(b.Value);
+            }
+            if (blocks.Count < count) break;   // the disk is full
+            for (int i = 0; i < count; i++)
+            {
+                int o = Offset(blocks[i].T, blocks[i].S);
+                int from = i * 254, len = Math.Min(254, f.Data.Length - from);
+                if (i + 1 < count) { d[o] = (byte)blocks[i + 1].T; d[o + 1] = (byte)blocks[i + 1].S; }
+                else { d[o] = 0; d[o + 1] = (byte)(Math.Max(0, len) + 1); }
+                if (len > 0) f.Data.AsSpan(from, len).CopyTo(d.AsSpan(o + 2));
+            }
+            entries.Add((f, blocks[0].T, blocks[0].S, count));
+        }
+
+        // The directory: eight files to a sector, on 18/1, 18/4, 18/7 ...
+        int dirSectors = Math.Clamp((entries.Count + 7) / 8, 1, 18);
+        int[] dir = [1, 4, 7, 10, 13, 16, 2, 5, 8, 11, 14, 17, 3, 6, 9, 12, 15, 18];
+        for (int i = 0; i < dirSectors; i++)
+        {
+            int o = Offset(18, dir[i]);
+            used[B(18, dir[i])] = true;
+            if (i + 1 < dirSectors) { d[o] = 18; d[o + 1] = (byte)dir[i + 1]; } else { d[o] = 0; d[o + 1] = 0xFF; }
+            for (int e = 0; e < 8 && i * 8 + e < entries.Count; e++)
+            {
+                var (f, t, s, n) = entries[i * 8 + e];
+                int p = o + e * 32;
+                d[p + 2] = (byte)(0x80 | f.Type switch { "SEQ" => 1, "USR" => 3, "REL" => 4, "DEL" => 0, _ => 2 });
+                d[p + 3] = (byte)t; d[p + 4] = (byte)s;
+                Name(d, p + 5, f.Name);
+                if (f.Type == "REL") d[p + 0x17] = (byte)f.RecordLength;
+                d[p + 0x1E] = (byte)n; d[p + 0x1F] = (byte)(n >> 8);
+            }
+        }
+
+        // The BAM: the free blocks of each track, the disk's name and its ID
+        int bam = Offset(18, 0);
+        d[bam] = 18; d[bam + 1] = 1; d[bam + 2] = 0x41;
+        for (int t = 1; t <= Tracks; t++)
+        {
+            int p = bam + 4 * t, free = 0;
+            for (int s = 0; s < SectorsPerTrack[t]; s++)
+                if (!used[B(t, s)]) { free++; d[p + 1 + s / 8] |= (byte)(1 << (s % 8)); }
+            d[p] = (byte)free;
+        }
+        Name(d, bam + 0x90, diskName);
+        d[bam + 0xA0] = d[bam + 0xA1] = 0xA0;
+        d[bam + 0xA2] = (byte)'2'; d[bam + 0xA3] = (byte)'A'; d[bam + 0xA4] = 0xA0;
+        d[bam + 0xA5] = (byte)'2'; d[bam + 0xA6] = (byte)'A';
+        for (int i = 0xA7; i <= 0xAA; i++) d[bam + i] = 0xA0;
+        return d;
+    }
+
+    // A name of up to 16 letters in PETSCII, filled out with shifted spaces
+    private static void Name(byte[] d, int at, string name)
+    {
+        for (int i = 0; i < 16; i++)
+            d[at + i] = i < name.Length ? (byte)(name[i] is >= 'a' and <= 'z' ? name[i] - 32 : name[i] & 0xFF) : (byte)0xA0;
     }
 }
